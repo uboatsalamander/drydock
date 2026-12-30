@@ -34,7 +34,7 @@ could not be independently retrieved during the documentation check.
 Microsoft single-file reference:
 https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview
 SDK and Microsoft reference pages checked 2026-12-30.
-Windows compilation of b030 succeeded; b031 build and startup remain to be verified.
+Windows compilation of b030 and b031 succeeded. The latest executable replacement fix and startup still require Windows verification.
 
 Optional Git development: install Git for Windows from https://git-scm.com/download/win.
 Run .\initialize_git.ps1 to initialize or configure the root repository and enable publication hooks. Review the staged diff before committing.
@@ -44,3 +44,5 @@ Update and build: .\update_from_git.ps1 -build
 Use -no_pause for unattended execution. Legacy nested Git repositories are not migrated.
 
 Updates synchronize tracked files to origin/main, overwriting local changes and restoring missing files. No git clean is performed.
+
+Close DryDock before updating with -build. Known legacy hooksPath .githooks is migrated automatically; unknown custom paths require manual review. See ../README.md for beginner installation instructions.

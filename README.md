@@ -1,0 +1,84 @@
+# DryDock
+
+DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b031 (analyzer revision 5).
+
+## Features
+
+- Workshop discovery, batch downloads via SteamCMD, local inventory and current/previous snapshots.
+- Per-mod configuration, ignore list and focused mod selection.
+- Static C#, Harmony, DLL metadata, Data Sheets and asset analysis.
+- Source similarity, overlap visualization, SQLite analysis cache and diagnostic logs.
+
+## Installation for beginners
+
+1. Use a Windows x64 computer (Windows 11 recommended).
+2. Download and install the [Microsoft .NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0), choosing the Windows x64 **SDK**, not just the runtime. .NET 8 is out of support; migration is pending.
+3. Install [Git for Windows](https://git-scm.com/download/win) using the default options. Close and reopen PowerShell after installation.
+4. [Download the DryDock source ZIP](https://github.com/uboatsalamander/drydock/archive/refs/heads/main.zip). Right-click the ZIP in Explorer and choose Extract All. Move or rename the extracted repository folder to a writable location such as `C:\DryDock`. The folder should contain this README and a subfolder named `drydock`.
+5. Open that subfolder in Explorer, type `powershell` in the address bar and press Enter. Check the prerequisites:
+
+   ```powershell
+   dotnet --list-sdks
+   git --version
+   ```
+
+6. Download the latest source and build the application:
+
+   ```powershell
+   .\update_from_git.ps1 -build
+   ```
+
+   If PowerShell blocks script execution, review the scripts first and run the following command to allow execution for this process only:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\update_from_git.ps1 -build
+   ```
+
+7. After a successful build, open the parent folder and double-click `DryDock.exe`. No separate .NET runtime is required to run this self-contained executable.
+8. To download Workshop mods, download the official Windows [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) ZIP and extract its contents into `C:\DryDock\steamcmd` so that `steamcmd.exe` is directly inside that folder.
+
+The source ZIP does not contain a compiled executable, game files, downloaded mods or personal data. Visual Studio, Unity and UBOAT are not required to compile DryDock. Internet access to GitHub and NuGet is required for the initial update and build.
+
+## Updating DryDock
+
+Close DryDock before updating. Open PowerShell in the `drydock` subfolder and run:
+
+```powershell
+.\update_from_git.ps1 -build
+```
+
+Updates restore missing tracked files and overwrite local tracked changes and local commits with the GitHub main branch. Untracked data is not cleaned, although paths obstructing tracked files may be replaced. Back up important data first. Use the script only in an end-user installation, not a development checkout with unsaved work.
+
+For source-only updates omit `-build`. To build without updating use `.\build.ps1`. Scripts support `-no_pause` for automation.
+
+## Getting started
+
+Discover UBOAT Workshop mods, select the mods of interest and download them using SteamCMD. Analyze the downloaded mods and use the comparison and overlap views to investigate shared targets, similar code and data changes. Use the ignore list and focused selection to narrow the results.
+
+## Data storage
+
+The application root contains the executable and portable application data. Keep settings, SQLite databases and the ignore list when moving an installation. The runtime folders are:
+
+| Folder | Purpose |
+| --- | --- |
+| workshop | Downloaded mods |
+| steamcmd | SteamCMD installation |
+| staging | Staging files |
+| profiles | Profile data |
+| exports | Exported results |
+| logs | Diagnostic logs |
+
+## Troubleshooting
+
+- If dotnet or git is not recognized, install the required SDK or Git and reopen PowerShell.
+- If scripts are blocked, use the process-only command above after reviewing the scripts.
+- If executable replacement fails, close DryDock and retry. Check the colored error output for the failing step.
+- If a legacy hooks path is detected, the initializer updates the known old path automatically. Unknown custom hook paths require manual review.
+- If Workshop downloads fail, check SteamCMD installation and network access.
+- A dotnet workload update notice is not itself a build failure.
+
+## Limitations and roadmap
+
+Analysis is static and syntax-based. Shared targets do not prove incompatibility, and similarity does not establish copying. Game-symbol resolution, vanilla Data Sheets comparison, deployment and runtime integration are planned, not current features.
+
+See [build instructions](drydock/BUILD.txt) and [changelog](drydock/CHANGELOG.txt) for more details.

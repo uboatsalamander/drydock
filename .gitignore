@@ -1,4 +1,4 @@
-# Private documentation — no exceptions until individually approved.
+# Private documentation — only the root public README is approved.
 *.[mM][dD]
 *.[mM][aA][rR][kK][dD][oO][wW][nN]
 [dD][oO][cC][sS]/
@@ -46,3 +46,5 @@ backups/
 *.[mM][kK][dD][nN]
 *.[mM][dD][xX]
 
+
+!/README.md
