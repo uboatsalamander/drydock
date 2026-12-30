@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+# Check every ancestor of each pushed tip, not only the final snapshot.
+while read -r local_ref local_oid remote_ref remote_oid; do
+ [[ "$local_oid" =~ ^0+$ ]] && continue
+ commits=$(git rev-list "$local_oid")
+ while IFS= read -r commit; do
+   [[ -z "$commit" ]] && continue
+   bash "$root/.githooks/check-publication" --tree "$commit"
+ done <<< "$commits"
+done

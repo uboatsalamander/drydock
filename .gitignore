@@ -1,0 +1,42 @@
+# Private documentation — no exceptions until individually approved.
+*.[mM][dD]
+*.[mM][aA][rR][kK][dD][oO][wW][nN]
+/[dD][oO][cC][sS]/
+# Runtime data and generated files (defense in depth; normally outside repo).
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.suo
+TestResults/
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+settings.json
+ignore_list.txt
+workshop/
+steamcmd/
+staging/
+profiles/
+analysis/
+backups/
+exports/
+logs/
+*.zip
+*.exe
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Explicit private agent instructions (any directory, case-insensitive)
+[aA][gG][eE][nN][tT][sS].[mM][dD]
+*.[mM][dD][oO][wW][nN]
+*.[mM][kK][dD]
+*.[mM][kK][dD][nN]
+*.[mM][dD][xX]

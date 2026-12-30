@@ -1,0 +1,244 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace DryDock;
+
+// Identities here are syntactic/inventory candidates, not resolved game symbols.
+internal static class OverlapIndex
+{
+    public static readonly string[] Categories=["Harmony","Fields","Data Sheets","Assets","Similarity"];
+    public static string? Key(Finding f)=>f.Category switch{
+        "Conflicts" when f.OverlapKey.Length>0=>f.OverlapKey,
+        "Harmony" or "Conflicts" when f.Target.Length>0=>"Harmony\u001f"+f.Target,
+        "Fields" when f.Name.Length>0&&!AnalysisEngine.CommonMember(f.Name)=>"Fields\u001f"+f.Name,
+        "Data Sheets" when f.Location.Length>0=>"Data Sheets\u001f"+f.Location.Replace('\\','/').ToUpperInvariant()+" / "+f.Name,
+        "Assets" when f.Location.Length>0&&!f.Location.Equals("manifest.json",StringComparison.OrdinalIgnoreCase)=>"Assets\u001f"+f.Location.Replace('\\','/').ToUpperInvariant(),
+        _=>null};
+    public static string Category(string key)=>key.Split('\u001f',2)[0];
+    public static string Label(string key)=>key.Split('\u001f',2)[1];
+}
+
+internal sealed record OverlapEdge(string A,string B,int Count,string Category);
+internal sealed record MapTarget(string Category,string Label,string? Key);
+internal sealed record IntersectionGroup(int Mask,int Count,string[] Keys);
+
+internal sealed class OverlapMapWindow : Window
+{
+    private readonly Dictionary<string,ModAnalysis> reports;
+    private Dictionary<string,HashSet<string>> keys=new();
+    private readonly Dictionary<string,List<SimilarityHit>> similarity;
+    private readonly string[] initiallySelected;private readonly string[] initiallyFocused;
+    private readonly Action<string,string?,string,HashSet<string>?> probe;
+    private readonly int totalLocal;
+    private readonly RadioButton focusedScope=new(){Content="Focused mods",GroupName="Scope"};
+    private readonly RadioButton matrixView=new(){Content="Overlap matrix",GroupName="View"};
+    private readonly RadioButton sharedView=new(){Content="Shared targets",GroupName="View"};
+    private readonly CheckBox sharedOnly=new(){Content="Shared only",IsChecked=true};
+    private readonly Slider confidence=new(){Minimum=1,Maximum=4,Value=2,Width=110,TickFrequency=1,IsSnapToTickEnabled=true};
+    private readonly TextBlock confidenceLabel=new(){MinWidth=75};
+    private readonly StackPanel confidencePanel=new(){Orientation=Orientation.Horizontal};
+    private readonly Settings settings;
+    private int ConfidenceLevel=>Math.Max(1,settings.MapConfidence);
+    private readonly RadioButton intersectionsView=new(){Content="Intersections",GroupName="View"};
+    private readonly Dictionary<string,CheckBox> categories=new();
+    private readonly Slider minimum=new(){Minimum=1,Maximum=1,Value=1,Width=150,TickFrequency=1,IsSnapToTickEnabled=true,SmallChange=1,LargeChange=5};
+    private readonly TextBlock minLabel=new(){Text="1",MinWidth=34,VerticalAlignment=VerticalAlignment.Center};
+    private bool updatingControls;
+    private bool fitNext=true;
+    private double scale=1,offsetX,offsetY;
+    private readonly Canvas viewport=new(){ClipToBounds=true,Background=Brush("#15212A")};
+    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,8)};
+    private readonly TextBlock detailTitle=new(){FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)};
+    private readonly ListBox targets=new(){DisplayMemberPath="Label"};
+    private readonly Canvas canvas=new(){Background=Brush("#15212A")};
+    private readonly Dictionary<string,Point> positions=new();
+    private readonly Dictionary<string,FrameworkElement> nodes=new();
+    private readonly List<(OverlapEdge Edge,Line Line,TextBlock? Label)> lines=[];
+    private CancellationTokenSource? rebuild;
+    private bool ready;
+    private bool closed;
+    private string? detailA,detailB;
+    private string? dragged;
+    private Point dragOrigin,originalPosition,panOrigin;
+    private double panX,panY;
+    private bool panning,moved;
+    private string? positionScope;
+
+    private static SolidColorBrush Brush(string color)=>new((Color)ColorConverter.ConvertFromString(color));
+    private static Brush EdgeBrush(string name)=>Brush(name switch{"Harmony"=>"#E4A657","Fields"=>"#70BC9A","Data Sheets"=>"#70B6CB","Assets"=>"#93A9CC","Similarity"=>"#B29ADB",_=>"#83B4CE"});
+    private static string Short(string text,int max=35)=>text.Length>max?text[..(max-1)]+"…":text;
+    private string[] ScopeIds()=> (focusedScope.IsChecked==true?initiallyFocused:reports.Keys.ToArray()).Where(reports.ContainsKey).Distinct().OrderBy(id=>reports[id].Title,StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public OverlapMapWindow(ModAnalysis[] source,Dictionary<string,List<SimilarityHit>> comparisons,string[] selected,string[] focused,int localCount,Action<string,string?,string,HashSet<string>?> callback,Settings preferences)
+    {
+        settings=preferences;reports=source.ToDictionary(a=>a.Id);
+        similarity=comparisons.ToDictionary(x=>x.Key,x=>x.Value.ToList());initiallySelected=selected;initiallyFocused=focused;totalLocal=localCount;probe=callback;
+        Title="DryDock - Overlap map";Width=1160;Height=740;MinWidth=720;MinHeight=450;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Background=Brush("#15212A");Foreground=Brush("#E2EAF0");FontFamily=new FontFamily("Segoe UI");FontSize=14;
+        var root=new DockPanel{Margin=new Thickness(14)};Content=root;
+        var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,4)};DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
+        void Label(string name)=>toolbar.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,8,0)});
+        void AddControl(FrameworkElement control){control.Margin=new Thickness(0,0,12,0);control.VerticalAlignment=VerticalAlignment.Center;toolbar.Children.Add(control);}
+        var network=new RadioButton{Content="Network",GroupName="View",IsChecked=true};
+        var allScope=new RadioButton{Content="All analyzed mods",GroupName="Scope",IsChecked=true};
+        Label("View");AddControl(network);AddControl(matrixView);AddControl(intersectionsView);AddControl(sharedView);
+        Label("Scope");AddControl(allScope);AddControl(focusedScope);
+        Label("Category");foreach(var c in OverlapIndex.Categories){var check=new CheckBox{Content=c,IsChecked=settings.MapCategories.Contains(c),Foreground=EdgeBrush(c)};categories[c]=check;AddControl(check);check.Click+=(_,_)=>{settings.MapCategories=categories.Where(x=>x.Value.IsChecked==true).Select(x=>x.Key).ToArray();Refresh();};}
+        Label("Min. overlap");minimum.ToolTip="Minimum shared targets per category (or block pairs for Similarity)";AddControl(minimum);AddControl(minLabel);
+        confidence.Value=Math.Clamp(settings.MapConfidence,1,4);confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);confidencePanel.Children.Add(new TextBlock{Text="Min. confidence  ",VerticalAlignment=VerticalAlignment.Center});confidencePanel.Children.Add(confidence);confidencePanel.Children.Add(confidenceLabel);AddControl(confidencePanel);
+        sharedOnly.IsChecked=settings.MapSharedOnly;AddControl(sharedOnly);sharedOnly.Click+=(_,_)=>{settings.MapSharedOnly=sharedOnly.IsChecked==true;Refresh();};
+        confidence.ValueChanged+=(_,_)=>{settings.MapConfidence=(int)confidence.Value;confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);Refresh();};
+        if(settings.MapFocused||focused.Length>=2){focusedScope.IsChecked=true;matrixView.IsChecked=true;}
+        DockPanel.SetDock(status,Dock.Top);root.Children.Add(status);
+        var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=280});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(6)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300),MinWidth=200});root.Children.Add(layout);
+        canvas.HorizontalAlignment=HorizontalAlignment.Left;canvas.VerticalAlignment=VerticalAlignment.Top;viewport.Children.Add(canvas);layout.Children.Add(viewport);var splitter=new GridSplitter{Width=6,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns,ResizeBehavior=GridResizeBehavior.PreviousAndNext,Background=Brush("#344956")};Grid.SetColumn(splitter,1);layout.Children.Add(splitter);
+        var side=new DockPanel{Margin=new Thickness(10,0,0,0)};Grid.SetColumn(side,2);layout.Children.Add(side);DockPanel.SetDock(detailTitle,Dock.Top);side.Children.Add(detailTitle);var hint=new TextBlock{Text="Select a node or connection. Double-click a result to inspect it in Analysis.",TextWrapping=TextWrapping.Wrap,Foreground=Brush("#A9BDCA"),Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(hint,Dock.Top);side.Children.Add(hint);
+        var inspect=new Button{Content="Open selected result in Analysis"};inspect.Click+=(_,_)=>InspectTarget();DockPanel.SetDock(inspect,Dock.Bottom);side.Children.Add(inspect);targets.Background=Brush("#15212A");targets.BorderBrush=Brush("#405563");targets.MouseDoubleClick+=(_,_)=>InspectTarget();side.Children.Add(targets);
+        void ViewChanged(){if(!ready)return;fitNext=true;Refresh();}
+        network.Checked+=(_,_)=>ViewChanged();matrixView.Checked+=(_,_)=>ViewChanged();intersectionsView.Checked+=(_,_)=>ViewChanged();sharedView.Checked+=(_,_)=>ViewChanged();
+        allScope.Checked+=(_,_)=>{settings.MapFocused=false;fitNext=true;Refresh();};
+        focusedScope.Checked+=(_,_)=>{settings.MapFocused=true;matrixView.IsChecked=true;fitNext=true;Refresh();};
+        minimum.ValueChanged+=(_,_)=>{minLabel.Text=((int)minimum.Value).ToString();if(!updatingControls){settings.MapMinimum=(int)minimum.Value;Refresh();}};
+        viewport.MouseLeftButtonDown+=(_,e)=>{if(e.Handled||sharedView.IsChecked==true)return;panning=true;panOrigin=e.GetPosition(viewport);panX=offsetX;panY=offsetY;viewport.CaptureMouse();e.Handled=true;};
+        viewport.MouseMove+=(_,e)=>{if(panning){var p=e.GetPosition(viewport);offsetX=panX+p.X-panOrigin.X;offsetY=panY+p.Y-panOrigin.Y;ApplyTransform();}else if(dragged!=null){var p=e.GetPosition(canvas);var d=p-dragOrigin;if(d.Length>3)moved=true;if(moved){positions[dragged]=new Point(Math.Clamp(originalPosition.X+d.X,80,canvas.Width-80),Math.Clamp(originalPosition.Y+d.Y,60,canvas.Height-60));PlaceNode(dragged);UpdateLines();}}};
+        viewport.MouseLeftButtonUp+=(_,_)=>{if(panning){panning=false;viewport.ReleaseMouseCapture();}};
+        viewport.LostMouseCapture+=(_,_)=>panning=false;
+        viewport.PreviewMouseWheel+=(_,e)=>{if(sharedView.IsChecked==true)return;var p=e.GetPosition(viewport);var next=Math.Clamp(scale*Math.Pow(1.15,e.Delta/120d),.12,5);var ratio=next/scale;offsetX=p.X-(p.X-offsetX)*ratio;offsetY=p.Y-(p.Y-offsetY)*ratio;scale=next;ApplyTransform();e.Handled=true;};
+        Closed+=(_,_)=>{closed=true;rebuild?.Cancel();};Loaded+=async (_,_)=>{
+            if(ready||closed)return;status.Text="Indexing analyzed targets…";
+            try{var index=await Task.Run(()=>source.ToDictionary(a=>a.Id,a=>a.Findings.Select(OverlapIndex.Key).OfType<string>().ToHashSet(StringComparer.Ordinal)));if(closed)return;keys=index;ready=true;Refresh();}
+            catch(Exception ex){if(!closed)status.Text="Map index could not be built: "+ex.Message;}
+        };
+    }
+
+    private void ApplyTransform()=>canvas.RenderTransform=new MatrixTransform(scale,0,0,scale,offsetX,offsetY);
+    private void FitIfNeeded(){if(!fitNext)return;fitNext=false;scale=Math.Clamp(Math.Min((viewport.ActualWidth-24)/canvas.Width,(viewport.ActualHeight-24)/canvas.Height),.12,1);offsetX=(viewport.ActualWidth-canvas.Width*scale)/2;offsetY=(viewport.ActualHeight-canvas.Height*scale)/2;ApplyTransform();}
+    private void SetMinimumRange(int max){updatingControls=true;minimum.Maximum=Math.Max(1,max);minimum.Value=Math.Clamp(settings.MapMinimum,1,minimum.Maximum);minLabel.Text=((int)minimum.Value).ToString();updatingControls=false;}
+    private string? filterCacheKey;
+    private List<OverlapEdge>? cachedEdges;
+    private List<IntersectionGroup>? cachedGroups;
+    private async void Refresh()
+    {
+        if(!ready||closed)return;rebuild?.Cancel();var cts=new CancellationTokenSource();rebuild=cts;var ct=cts.Token;
+        try{
+            var ids=ScopeIds();bool intersections=intersectionsView.IsChecked==true||sharedView.IsChecked==true; bool matrix=matrixView.IsChecked==true; categories["Similarity"].IsEnabled=!intersections; confidencePanel.Visibility=!intersections&&categories["Similarity"].IsChecked==true?Visibility.Visible:Visibility.Collapsed;sharedOnly.Visibility=intersectionsView.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+            var cats=categories.Where(x=>x.Value.IsChecked==true&&(!intersections||x.Key!="Similarity")).Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
+            string cat=string.Join(", ",cats);string cacheKey=(intersections?"I":"N")+"|"+string.Join(",",ids)+"|"+cat+"|"+ConfidenceLevel;
+            if(dragged!=null&&nodes.TryGetValue(dragged,out var draggingNode))draggingNode.ReleaseMouseCapture();dragged=null;detailA=detailB=null;targets.ItemsSource=null;detailTitle.Text="No selection";canvas.Children.Clear();nodes.Clear();lines.Clear();
+            if(cats.Count==0){SetMinimumRange(1);status.Text="Select at least one category. Similarity is available in Network and Overlap matrix.";return;}
+            if(matrix&&ids.Length>40){status.Text="Overlap matrix supports up to 40 mods. Use Focused mods.";return;}
+            if(intersections&&(ids.Length<2||ids.Length>20)){SetMinimumRange(1);status.Text="Intersections requires 2–20 analyzed mods. Focus them in Analysis before opening this map.";return;}
+            status.Text="Building map…";
+            if(intersections){var groups=filterCacheKey==cacheKey&&cachedGroups!=null?cachedGroups:await Task.Run(()=>BuildIntersections(ids,cats,ct),ct);if(ct.IsCancellationRequested||closed)return;filterCacheKey=cacheKey;cachedGroups=groups;cachedEdges=null;SetMinimumRange(groups.Select(g=>g.Count).DefaultIfEmpty(1).Max());if(sharedView.IsChecked==true)DrawShared(ids,groups,(int)minimum.Value);else DrawIntersections(ids,groups,cat,(int)minimum.Value);}
+            else {var edges=filterCacheKey==cacheKey&&cachedEdges!=null?cachedEdges:await Task.Run(()=>BuildEdges(ids,cats,1,ct),ct);if(ct.IsCancellationRequested||closed)return;filterCacheKey=cacheKey;cachedEdges=edges;cachedGroups=null;SetMinimumRange(edges.Select(g=>g.Count).DefaultIfEmpty(1).Max());if(matrix)DrawMatrix(ids,edges.Where(x=>x.Count>=minimum.Value).ToList(),cat);else DrawNetwork(ids,edges.Where(x=>x.Count>=minimum.Value).ToList(),cat);}
+            FitIfNeeded();
+        }catch(OperationCanceledException){}catch(Exception ex){if(!closed&&!ct.IsCancellationRequested)status.Text="Map could not be built: "+ex.Message;}
+        finally{if(ReferenceEquals(rebuild,cts))rebuild=null;cts.Dispose();}
+    }
+    private static string ScopeNote(string cat)=>cat switch{
+        "Harmony"=>"Harmony targets are syntax candidates. Overloads are not resolved.",
+        "Fields"=>"Matching member expressions can include reads and local members.",
+        "Data Sheets"=>"Matching workbook paths, sheet names and cell addresses. Vanilla comparison is pending.",
+        "Assets"=>"Matching relative paths only. Asset replacement is not established.",
+        "Similarity"=>"Matching source block pairs (selected confidence or higher). No evidence of copying direction.",
+        _=>"Mixed candidate types. Field expressions, cell addresses and file paths are not resolved game targets."};
+    private static bool Includes(string key,HashSet<string> cats)=>cats.Contains(OverlapIndex.Category(key));
+    private List<OverlapEdge> BuildEdges(string[] ids,HashSet<string> cats,int min,CancellationToken ct)
+    {
+        var index=new Dictionary<string,List<int>>(StringComparer.Ordinal);var counts=new Dictionary<(int A,int B,string Cat),int>();
+        for(int i=0;i<ids.Length;i++)foreach(var key in keys[ids[i]]){ct.ThrowIfCancellationRequested();if(!Includes(key,cats))continue;if(!index.TryGetValue(key,out var list))index[key]=list=[];list.Add(i);}
+        foreach(var pair in index){ct.ThrowIfCancellationRequested();var list=pair.Value;var kind=OverlapIndex.Category(pair.Key);for(int i=0;i<list.Count;i++)for(int j=i+1;j<list.Count;j++){var k=(list[i],list[j],kind);counts[k]=counts.GetValueOrDefault(k)+1;}}
+        if(cats.Contains("Similarity"))for(int i=0;i<ids.Length;i++){
+            ct.ThrowIfCancellationRequested();if(!similarity.TryGetValue(ids[i],out var hits))continue;
+            var lookup=hits.Where(h=>h.Confidence>=ConfidenceLevel).GroupBy(h=>h.OtherId).ToDictionary(g=>g.Key,g=>g.Select(h=>(h.Location,h.Block,h.OtherLocation,h.OtherBlock)).Distinct().Count());
+            for(int j=i+1;j<ids.Length;j++)if(lookup.TryGetValue(ids[j],out int count))counts[(i,j,"Similarity")]=count;
+        }
+        return counts.Where(x=>x.Value>=min).Select(x=>new OverlapEdge(ids[x.Key.A],ids[x.Key.B],x.Value,x.Key.Cat)).OrderByDescending(x=>x.Count).ThenBy(x=>x.A).ThenBy(x=>x.B).ThenBy(x=>x.Category).ToList();
+    }
+    private List<IntersectionGroup> BuildIntersections(string[] ids,HashSet<string> cats,CancellationToken ct)
+    {
+        var masks=new Dictionary<string,int>(StringComparer.Ordinal);for(int i=0;i<ids.Length;i++)foreach(var key in keys[ids[i]]){ct.ThrowIfCancellationRequested();if(Includes(key,cats))masks[key]=masks.GetValueOrDefault(key)|(1<<i);}
+        return masks.GroupBy(x=>x.Value).Select(g=>new IntersectionGroup(g.Key,g.Count(),g.Select(x=>x.Key).OrderBy(x=>x,StringComparer.Ordinal).ToArray())).OrderByDescending(g=>g.Count).ThenBy(g=>g.Mask).ToList();
+    }
+    private void DrawNetwork(string[] ids,List<OverlapEdge> edges,string cat)
+    {
+        // Bounded visible edge count; all analyzed nodes remain available.
+        var visible=edges.Take(400).ToArray();var scopeKey=string.Join(",",ids);
+        if(positionScope!=scopeKey){positions.Clear();positionScope=scopeKey;}
+        int columns=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(ids.Length*1.6)));int rows=(ids.Length+columns-1)/columns;
+        canvas.Width=Math.Max(740,columns*190+100);canvas.Height=Math.Max(500,rows*125+100);
+        if(ids.Length<=12){canvas.Width=Math.Max(canvas.Width,820);canvas.Height=Math.Max(canvas.Height,600);}
+        for(int i=0;i<ids.Length;i++)if(!positions.ContainsKey(ids[i])){
+            double angle=2*Math.PI*i/Math.Max(1,ids.Length)-Math.PI/2;
+            positions[ids[i]]=ids.Length==1?new Point(canvas.Width/2,canvas.Height/2):ids.Length<=12?new Point(canvas.Width/2+Math.Cos(angle)*(canvas.Width/2-110),canvas.Height/2+Math.Sin(angle)*(canvas.Height/2-75)):new Point(95+(i%columns)*190,65+(i/columns)*125);
+        }
+        foreach(var edge in visible){var line=new Line{Stroke=EdgeBrush(edge.Category),StrokeThickness=Math.Clamp(1+Math.Log2(edge.Count+1),2,8),Opacity=.72,Cursor=Cursors.Hand,ToolTip=$"{reports[edge.A].Title} / {reports[edge.B].Title}\n{edge.Category}: {edge.Count} shared candidates or block pairs"};if(edge.Category=="Similarity")line.StrokeDashArray=new DoubleCollection{4,3};line.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;SelectEdge(edge);};canvas.Children.Add(line);
+            TextBlock? label=null;if(visible.Length<=40){label=new TextBlock{Text=edge.Count.ToString(),Background=Brush("#15212A"),Foreground=EdgeBrush(edge.Category),IsHitTestVisible=false,FontSize=12};canvas.Children.Add(label);}lines.Add((edge,line,label));}
+        foreach(var id in ids){var count=keys[id].Count;var radius=Math.Clamp(16+Math.Log2(count+1)*2,18,39);var node=new StackPanel{Width=174,Cursor=Cursors.Hand,Background=Brush("#0015212A"),ToolTip=$"{reports[id].Title}\nTarget candidates: {count}\nResults: {reports[id].Findings.Count}"};node.Children.Add(new Ellipse{Width=radius*2,Height=radius*2,Fill=Brush("#34576A"),Stroke=Brush("#83B4CE"),StrokeThickness=1.5,HorizontalAlignment=HorizontalAlignment.Center});node.Children.Add(new TextBlock{Text=Short(reports[id].Title),Foreground=Brush("#E2EAF0"),Background=Brush("#15212A"),TextAlignment=TextAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12});
+            node.MouseLeftButtonDown+=(_,e)=>{dragged=id;dragOrigin=e.GetPosition(canvas);originalPosition=positions[id];moved=false;node.CaptureMouse();e.Handled=true;};
+            node.MouseLeftButtonUp+=(_,e)=>{if(dragged==id){dragged=null;node.ReleaseMouseCapture();if(!moved)SelectNode(id);}e.Handled=true;};node.LostMouseCapture+=(_,_)=>{if(dragged==id)dragged=null;};
+            canvas.Children.Add(node);nodes[id]=node;node.Tag=radius;PlaceNode(id);}
+        UpdateLines();status.Text=$"Analyzed: {reports.Count}/{totalLocal} local mods. Showing {ids.Length} mods and {visible.Length}/{edges.Count} connections. Candidate overlaps only. Drag nodes or empty space. Mouse wheel zooms at cursor. "+ScopeNote(cat)+(similarity.Count==0&&categories["Similarity"].IsChecked==true?" Run a code comparison for similarity links.":"");
+    }
+    private void PlaceNode(string id){var p=positions[id];var node=nodes[id];Canvas.SetLeft(node,p.X-node.Width/2);Canvas.SetTop(node,p.Y-(double)node.Tag);}
+    private void UpdateLines(){foreach(var item in lines){var a=positions[item.Edge.A];var b=positions[item.Edge.B];if(categories.Values.Count(c=>c.IsChecked==true)>1){var d=b-a;if(d.Length>1){var offset=(Array.IndexOf(OverlapIndex.Categories,item.Edge.Category)-2)*8;var shift=new Vector(-d.Y/d.Length*offset,d.X/d.Length*offset);a+=shift;b+=shift;}}item.Line.X1=a.X;item.Line.Y1=a.Y;item.Line.X2=b.X;item.Line.Y2=b.Y;if(item.Label!=null){Canvas.SetLeft(item.Label,(a.X+b.X)/2);Canvas.SetTop(item.Label,(a.Y+b.Y)/2);}}}
+    private void SelectNode(string id){detailA=id;detailB=null;detailTitle.Text=reports[id].Title+"\nTarget candidates: "+keys[id].Count;targets.ItemsSource=keys[id].Where(k=>categories[OverlapIndex.Category(k)].IsChecked==true).OrderBy(x=>x).Select(k=>new MapTarget(OverlapIndex.Category(k),OverlapIndex.Category(k)+": "+OverlapIndex.Label(k),k)).ToArray();probe(id,null,"Summary",null);}
+    private void SelectEdge(OverlapEdge edge){detailA=edge.A;detailB=edge.B;detailTitle.Text=reports[edge.A].Title+" / "+reports[edge.B].Title+"\n"+edge.Category+": "+edge.Count;
+        var data=edge.Category=="Similarity"?similarity.GetValueOrDefault(edge.A,new List<SimilarityHit>()).Where(h=>h.OtherId==edge.B&&h.Confidence>=ConfidenceLevel).Select(h=>new MapTarget("Similarity",h.Block+" ↔ "+h.OtherBlock,null)).Distinct().ToArray():keys[edge.A].Intersect(keys[edge.B]).Where(k=>OverlapIndex.Category(k)==edge.Category).OrderBy(k=>k).Select(k=>new MapTarget(edge.Category,OverlapIndex.Label(k),k)).ToArray();
+        targets.ItemsSource=data;if(data.Length>0)targets.SelectedIndex=0;probe(edge.A,edge.B,edge.Category,data.Select(t=>t.Key).OfType<string>().ToHashSet());}
+    private void InspectTarget(){if(detailA!=null&&targets.SelectedItem is MapTarget target)probe(detailA,detailB,target.Category,target.Key!=null?new HashSet<string>{target.Key}:null);}
+    private void DrawIntersections(string[] ids,List<IntersectionGroup> groups,string cat,int min)
+    {
+        
+        // Exact set membership matrix with proportional bars (UpSet-style).
+        var shown=groups.Where(g=>g.Count>=min&&(!settings.MapSharedOnly||System.Numerics.BitOperations.PopCount((uint)g.Mask)>1)).ToArray();double left=ids.Length*100+20;canvas.Width=left+420;canvas.Height=Math.Max(400,110+shown.Length*36);var max=Math.Max(1,shown.Select(g=>g.Count).DefaultIfEmpty(1).Max());
+        void At(UIElement el,double x,double y){Canvas.SetLeft(el,x);Canvas.SetTop(el,y);canvas.Children.Add(el);}
+        for(int i=0;i<ids.Length;i++)At(new TextBlock{Text=Short(reports[ids[i]].Title,28),Width=95,TextWrapping=TextWrapping.Wrap,ToolTip=reports[ids[i]].Title},10+i*100,5);
+        for(int j=0;j<shown.Length;j++){var g=shown[j];var row=new Canvas{Width=canvas.Width-12,Height=32,Background=Brush("#20313C"),Cursor=Cursors.Hand};At(row,6,100+j*36);
+            void In(UIElement el,double x,double y){Canvas.SetLeft(el,x);Canvas.SetTop(el,y);row.Children.Add(el);}
+            var members=Enumerable.Range(0,ids.Length).Where(i=>(g.Mask&(1<<i))!=0).ToArray();In(new Line{X1=0,X2=(members.Last()-members.First())*100,Y1=0,Y2=0,Stroke=Brush("#83B4CE"),StrokeThickness=2},50+members.First()*100,16);
+            for(int i=0;i<ids.Length;i++)In(new Ellipse{Width=14,Height=14,Fill=Brush(members.Contains(i)?"#83B4CE":"#344956")},43+i*100,9);
+            In(new Rectangle{Width=300d*g.Count/max,Height=16,Fill=Brush("#508DAC")},left,8);In(new TextBlock{Text=g.Count.ToString()},left+310,6);row.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;SelectIntersection(ids,g);};}
+        status.Text=$"Exact intersections: {shown.Length}/{groups.Count}. "+ScopeNote(cat);
+    }
+    private void DrawMatrix(string[] ids,List<OverlapEdge> edges,string cat){
+        double left=230,cell=105;canvas.Width=left+ids.Length*cell;canvas.Height=110+ids.Length*cell;
+        void At(UIElement el,double x,double y){Canvas.SetLeft(el,x);Canvas.SetTop(el,y);canvas.Children.Add(el);}
+        var lookup=edges.ToLookup(e=>(e.A,e.B));
+        for(int i=0;i<ids.Length;i++){var id=ids[i];At(new TextBlock{Text=Short(reports[id].Title,35),Width=100,TextWrapping=TextWrapping.Wrap,ToolTip=reports[id].Title},left+i*cell,5);At(new TextBlock{Text=reports[id].Title,Width=220,TextWrapping=TextWrapping.Wrap},5,105+i*cell);
+            for(int j=0;j<ids.Length;j++){var other=ids[j];var pair=lookup[(id,other)].Concat(lookup[(other,id)]).ToArray();int count=i==j?keys[id].Count(k=>categories[OverlapIndex.Category(k)].IsChecked==true):pair.Sum(e=>e.Count);var button=new Button{Content=count.ToString(),Width=100,Height=95,Background=Brush(i==j?"#344956":count==0?"#20313C":"#365D73"),ToolTip=string.Join("\n",pair.Select(e=>e.Category+": "+e.Count))};At(button,left+j*cell,100+i*cell);button.Click+=(_,_)=>{if(id==other){SelectNode(id);return;}if(pair.Length==0)return;detailA=id;detailB=other;detailTitle.Text=reports[id].Title+" / "+reports[other].Title+"\nShared: "+count;targets.ItemsSource=pair.SelectMany(e=>e.Category=="Similarity"?similarity.GetValueOrDefault(id,new List<SimilarityHit>()).Where(h=>h.OtherId==other&&h.Confidence>=ConfidenceLevel).Select(h=>new MapTarget("Similarity",h.Block+" ↔ "+h.OtherBlock,null)):keys[id].Intersect(keys[other]).Where(k=>OverlapIndex.Category(k)==e.Category).Select(k=>new MapTarget(e.Category,e.Category+": "+OverlapIndex.Label(k),k))).ToArray();};}}
+        status.Text="Pairwise overlap matrix. Diagonal: target inventory. Off-diagonal: shared candidates or matching block pairs. "+ScopeNote(cat);
+    }
+    private void DrawShared(string[] ids,List<IntersectionGroup> groups,int min){
+        var data=groups.Where(g=>g.Count>=min&&System.Numerics.BitOperations.PopCount((uint)g.Mask)>1).SelectMany(g=>g.Keys.Select(k=>(Group:g,Key:k))).OrderByDescending(x=>System.Numerics.BitOperations.PopCount((uint)x.Group.Mask)).ThenBy(x=>x.Key).ToArray();
+        canvas.Width=Math.Max(850,420+ids.Length*100);canvas.Height=700;
+        var panel=new DockPanel{Width=canvas.Width,Height=700};canvas.Children.Add(panel);var search=new TextBox{Margin=new Thickness(5)};DockPanel.SetDock(search,Dock.Top);panel.Children.Add(search);var list=new ListBox{Background=Brush("#15212A")};panel.Children.Add(list);
+        var header=new TextBlock{Text="Target / participating mods (ordered by number of mods)",Margin=new Thickness(5)};DockPanel.SetDock(header,Dock.Top);panel.Children.Remove(list);panel.Children.Add(header);panel.Children.Add(list);
+        void Filter(){list.ItemsSource=data.Where(x=>x.Key.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).Select(x=>new MapTarget(OverlapIndex.Category(x.Key),OverlapIndex.Label(x.Key)+"  |  "+string.Join(" / ",ids.Where((_,i)=>(x.Group.Mask&(1<<i))!=0).Select(id=>reports[id].Title)),x.Key)).ToArray();}list.DisplayMemberPath="Label";search.TextChanged+=(_,_)=>Filter();Filter();list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is not MapTarget t)return;var entry=data.First(x=>x.Key==t.Key);SelectIntersection(ids,entry.Group);targets.SelectedItem=targets.Items.Cast<MapTarget>().FirstOrDefault(x=>x.Key==t.Key);};list.MouseDoubleClick+=(_,_)=>InspectTarget();status.Text=$"Shared targets: {data.Length}. Search by target name.";
+    }
+    private void SelectIntersection(string[] ids,IntersectionGroup group)
+    {
+        var members=ids.Where((_,i)=>(group.Mask&(1<<i))!=0).ToArray();if(members.Length==0)return;
+        detailB=null;detailA=members[0];detailTitle.Text="Exact membership: "+string.Join(" / ",members.Select(id=>reports[id].Title))+"\nTargets: "+group.Count;
+        targets.ItemsSource=group.Keys.Select(k=>new MapTarget(OverlapIndex.Category(k),OverlapIndex.Category(k)+": "+OverlapIndex.Label(k),k)).ToArray();
+        if(group.Keys.Length>0){targets.SelectedIndex=0;var kind=OverlapIndex.Category(group.Keys[0]);probe(detailA,null,kind,group.Keys.Where(k=>OverlapIndex.Category(k)==kind).ToHashSet());}
+    }
+    private void DrawVenn(string[] ids,List<IntersectionGroup> groups,string cat,int min)
+    {
+        canvas.Width=780;canvas.Height=640;var colors=new[]{"#70B6CB","#E4A657","#70BC9A"};
+        Point[] centers=ids.Length==2 ? [new(285,280),new(495,280)] : [new(285,235),new(495,235),new(390,415)];
+        void At(UIElement el,double x,double y){Canvas.SetLeft(el,x);Canvas.SetTop(el,y);canvas.Children.Add(el);}
+        for(int i=0;i<ids.Length;i++){
+            var fill=Brush(colors[i]);fill.Opacity=.20;var center=centers[i];
+            At(new Ellipse{Width=350,Height=350,Fill=fill,Stroke=Brush(colors[i]),StrokeThickness=2,IsHitTestVisible=false},center.X-175,center.Y-175);
+            string id=ids[i];var label=new Button{Content=Short(reports[id].Title,45),Foreground=Brush(colors[i]),MaxWidth=235};label.Click+=(_,_)=>SelectNode(id);At(label,center.X-100,i==2?602:18);
+        }
+        var points=ids.Length==2?new Dictionary<int,Point>{{1,new(220,280)},{2,new(560,280)},{3,new(390,280)}}:new Dictionary<int,Point>{{1,new(205,195)},{2,new(575,195)},{4,new(390,500)},{3,new(390,175)},{5,new(285,365)},{6,new(495,365)},{7,new(390,302)}};
+        foreach(var pair in points){var group=groups.FirstOrDefault(g=>g.Mask==pair.Key)??new IntersectionGroup(pair.Key,0,[]);if(group.Count<min)continue;var b=new Button{Content=group.Count.ToString(),MinWidth=56,FontSize=21,ToolTip="Inspect exact intersection"};b.Click+=(_,_)=>SelectIntersection(ids,group);At(b,pair.Value.X-28,pair.Value.Y-18);}
+        status.Text=$"Exact intersections for {ids.Length} mods. Numbers count distinct target candidates. Circle areas are illustrative, not proportional. Similarity is pairwise and excluded. "+ScopeNote(cat);
+    }
+
+}

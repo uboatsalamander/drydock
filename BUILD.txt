@@ -1,0 +1,41 @@
+DryDock — local build (Windows x64)
+
+Required:
+1. Windows 11 x64 (Windows 10 may work, subject to OS support).
+2. Microsoft .NET 8 SDK, Windows x64, not just the Runtime.
+   https://dotnet.microsoft.com/en-us/download/dotnet/8.0
+   Select SDK 8.0.428 or the latest available 8.0 SDK, Windows x64 installer.
+   .NET 8 reached end of support in November 2026; migration is pending.
+3. Windows PowerShell (included in Windows), or PowerShell 7.
+4. Internet access to NuGet for initial dependency restore:
+   https://api.nuget.org/v3/index.json
+   Roslyn, AngleSharp and Microsoft.Data.Sqlite are restored automatically.
+   Visual Studio, separate MSBuild, Unity and UBOAT are not required to compile.
+
+Open PowerShell in D:\DryDock\drydock (or your relocated source directory).
+Check installation: dotnet --list-sdks
+Build: .\build.ps1
+Close any running DryDock before building. If script execution is blocked,
+review the script and use a process-only policy for this trusted script:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+Output: D:\DryDock\DryDock.exe (parent of the source directory).
+Release, win-x64, self-contained single-file, including native libraries.
+No separate .NET runtime installation is needed to run the published EXE.
+Intermediate DLLs in bin/obj are normal; do not distribute them.
+Native libraries can extract into the Windows temporary directory at startup.
+For development only: .\run.ps1
+
+Optional for Workshop downloads, not for compilation:
+SteamCMD for Windows: https://developer.valvesoftware.com/wiki/SteamCMD
+Extract into the parent application's steamcmd directory. The Valve page
+could not be independently retrieved during the documentation check.
+
+Microsoft single-file reference:
+https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview
+SDK and Microsoft reference pages checked 2026-12-30.
+Windows compilation and startup of b030 remain to be verified.
+
+Optional Git development: install Git for Windows from https://git-scm.com/download/win.
+After cloning or initializing the source repository, run .\install-git-protection.ps1
+once to enable local publication hooks. Review the staged diff before committing.
