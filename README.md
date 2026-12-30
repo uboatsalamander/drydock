@@ -1,6 +1,6 @@
 # DryDock
 
-DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b031 (analyzer revision 5).
+DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b032 (uncompiled candidate) (analyzer revision 5).
 
 ## Features
 

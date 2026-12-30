@@ -11,3 +11,7 @@ v0.1 b031
 - Added colored step-by-step script output and single outer error pause.
 - Fixed executable replacement and recognized legacy hooksPath.
 - Moved public README to repository root and expanded beginner installation instructions.
+
+v0.1 b032 (uncompiled candidate)
+- Added optional vanilla game detection, metadata index and symbol search.
+- Separate transactional SQLite baseline with incremental hash reuse.
