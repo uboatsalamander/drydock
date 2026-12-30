@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>0.1.32</Version><ApplicationIcon>Assets/DryDock.ico</ApplicationIcon><AssemblyName>DryDock</AssemblyName>
+    <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Version>0.1.33</Version><ApplicationIcon>Assets/DryDock.ico</ApplicationIcon><AssemblyName>DryDock</AssemblyName>
   </PropertyGroup>
-  <ItemGroup><Resource Include="Assets/DryDock.ico"/><PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0"/><PackageReference Include="AngleSharp" Version="1.5.0"/><PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.12" /></ItemGroup>
+  <ItemGroup><Resource Include="Assets/DryDock.ico"/><PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0"/><PackageReference Include="AngleSharp" Version="1.5.0"/><PackageReference Include="ICSharpCode.Decompiler" Version="8.2.0.7535"/><PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.12" /></ItemGroup>
 </Project>

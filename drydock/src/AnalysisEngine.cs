@@ -58,7 +58,47 @@ internal sealed class AnalysisEngine(Store store)
         findings.Insert(0,new("Summary","Coverage",$"Files scanned: {files.Length}\nEligible code blocks: {units.Count}\nScope: Syntax and file inventory\nGame symbols: Not resolved",""));
         var result=new ModAnalysis(mod.Id,mod.Title,hash,findings,units,partial);ct.ThrowIfCancellationRequested();Save(result);store.Log($"[Analysis] {mod.Id}: {findings.Count} results, {units.Count} code blocks, partial={partial}");return result;
     }
-    private static void ParseSource(string text,string file,List<Finding> rows,List<CodeUnit> units,CancellationToken ct)
+    public ModAnalysis AnalyzeVanilla(Mod mod,bool force,IProgress<string> progress,CancellationToken ct)
+    {
+        var path=Path.GetFullPath(mod.Folder);var status=VanillaIndex.Build(store,path,progress,ct);
+        var sheetRoot=Path.Combine(path,"UBOAT_Data","Data Sheets");
+        var sheets=Directory.Exists(sheetRoot)?Files(sheetRoot,ct).Where(f=>Path.GetExtension(f).Equals(".xlsx",StringComparison.OrdinalIgnoreCase)).OrderBy(f=>f,StringComparer.Ordinal).ToArray():Array.Empty<string>();
+        var parts=new List<string>{"vanilla-analysis-v1",path,VanillaIndex.BuildId(path),VanillaIndex.Fingerprint(store.Root)};
+        foreach(var sheet in sheets){ct.ThrowIfCancellationRequested();using var fs=File.OpenRead(sheet);parts.Add(Path.GetRelativePath(sheetRoot,sheet)+"="+Convert.ToHexString(SHA256.HashData(fs)));}
+        var hash=Hash(string.Join("\n",parts));var cacheRoot=Path.Combine(store.Root,"vanilla-cache");var target=Path.Combine(cacheRoot,hash);var marker=Path.Combine(target,"complete");
+        if(!force&&File.Exists(marker)&&Cached(mod.Id,hash) is {} cached&&cached.Code.Select(u=>u.Location.Split(':')[0]).Distinct().All(f=>File.Exists(Path.Combine(cacheRoot,f)))){Diagnostic?.Invoke("Vanilla analysis cache hit: "+hash);return cached;}
+        Directory.CreateDirectory(target);if(File.Exists(marker))File.Delete(marker);
+        var rows=new List<Finding>();var units=new List<CodeUnit>();bool partial=status.StartsWith("Possibly outdated",StringComparison.Ordinal);int count=0;
+        var managed=Path.Combine(path,"UBOAT_Data","Managed");
+        var modules=Directory.GetFiles(managed,"*.dll").Where(VanillaIndex.IsGameAssembly).OrderBy(f=>f,StringComparer.Ordinal).ToArray();
+        if(modules.Length==0){partial=true;rows.Add(new("Summary","No game-specific modules found","Managed metadata is indexed, but no com.uboat.* or Assembly-CSharp assemblies were found.",""));}
+        foreach(var file in modules){
+            ct.ThrowIfCancellationRequested();var module=Path.GetFileNameWithoutExtension(file);
+            try{
+                using var stream=File.OpenRead(file);using var pe=new PEReader(stream);if(!pe.HasMetadata)throw new BadImageFormatException("Managed metadata missing.");
+                var md=pe.GetMetadataReader();var types=md.TypeDefinitions.Where(h=>{var d=md.GetTypeDefinition(h);var name=md.GetString(d.Name);return d.GetDeclaringType().IsNil&&!name.StartsWith("<",StringComparison.Ordinal);}).ToArray();
+                var decompiler=new ICSharpCode.Decompiler.CSharp.CSharpDecompiler(file,new ICSharpCode.Decompiler.DecompilerSettings{ThrowOnAssemblyResolveErrors=false}){CancellationToken=ct};
+                int i=0;
+                foreach(var handle in types){
+                    ct.ThrowIfCancellationRequested();progress.Report($"Decompiling {module}: {++i}/{types.Length} types");
+                    var d=md.GetTypeDefinition(handle);var name=md.GetString(d.Namespace)+"."+md.GetString(d.Name);
+                    var rel=Path.Combine(hash,module,System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle).ToString("X8")+".cs");
+                    try{
+                        var source=decompiler.DecompileTypesAsString(new[]{handle});ct.ThrowIfCancellationRequested();
+                        if(source.Length>8_000_000)throw new IOException("Decompiled type exceeds 8 MB character limit.");
+                        var output=Path.Combine(cacheRoot,rel);Directory.CreateDirectory(Path.GetDirectoryName(output)!);File.WriteAllText(output,source);
+                        ParseSource(source,rel,rows,units,ct,true);count++;
+                    }catch(Exception ex) when(ex is not OperationCanceledException){partial=true;rows.Add(new("Summary","Skipped vanilla type",name+": "+ex.Message,Path.GetRelativePath(path,file)));Diagnostic?.Invoke("Skipped vanilla type "+name+": "+ex.Message);}
+                }
+            }catch(Exception ex) when(ex is not OperationCanceledException){partial=true;rows.Add(new("Summary","Skipped vanilla assembly",ex.Message,Path.GetRelativePath(path,file)));Diagnostic?.Invoke("Skipped vanilla assembly "+module+": "+ex.Message);}
+        }
+        progress.Report("Preparing vanilla metadata findings…");VanillaIndex.AddMetadataFindings(store.Root,rows,ct);
+        foreach(var sheet in sheets){ct.ThrowIfCancellationRequested();var rel=Path.Combine("Data Sheets",Path.GetRelativePath(sheetRoot,sheet));progress.Report("Reading "+rel);try{ReadWorkbook(sheet,rel,rows,ct,true);}catch(Exception ex) when(ex is not OperationCanceledException){partial=true;rows.Add(new("Summary","Skipped vanilla data sheet",ex.Message,rel));}}
+        partial|=rows.Any(f=>f.Category=="Summary"&&f.Name=="Parse warning");
+        rows.Insert(0,new("Summary","Vanilla coverage",$"{status}\nDecompiled game modules: {modules.Length}; types: {count}\nEligible code blocks: {units.Count}\nBase Data Sheets workbooks: {sheets.Length}\nGame metadata includes all indexed managed DLLs. Code similarity uses reconstructed C# from game-specific assemblies, not original source. Harmony target matches are candidates; overload resolution and semantic Data Sheets diffs are not established.",""));
+        ct.ThrowIfCancellationRequested();var report=new ModAnalysis(mod.Id,mod.Title,hash,rows,units,partial);Save(report);File.WriteAllText(marker,hash);store.Log($"[Vanilla analysis] {count} types, {units.Count} blocks, {rows.Count} findings, partial={partial}");return report;
+    }
+    private static void ParseSource(string text,string file,List<Finding> rows,List<CodeUnit> units,CancellationToken ct,bool vanilla=false)
     {
         var tree=CSharpSyntaxTree.ParseText(text,cancellationToken:ct);var root=tree.GetRoot(ct);string Loc(SyntaxNode n)=>file+":"+(n.GetLocation().GetLineSpan().StartLinePosition.Line+1);
         var errors=tree.GetDiagnostics(ct).Count(d=>d.Severity==DiagnosticSeverity.Error);if(errors>0)rows.Add(new("Summary","Parse warning",$"Syntax errors: {errors}\nResults may be incomplete.",file));
@@ -68,6 +108,14 @@ internal sealed class AnalysisEngine(Store store)
             ct.ThrowIfCancellationRequested();string name=method switch{MethodDeclarationSyntax m=>m.Identifier.ValueText,ConstructorDeclarationSyntax c=>c.Identifier.ValueText,_=>method.Kind().ToString()};
             name=string.Join(".",method.Ancestors().OfType<TypeDeclarationSyntax>().Reverse().Select(t=>t.Identifier.ValueText).Append(name));
             rows.Add(new("Source",name,method.ParameterList.ToString(),Loc(method)));
+            if(vanilla&&method is MethodDeclarationSyntax vanillaMethod){
+                var ns=string.Join(".",method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n=>n.Name.ToString()));
+                var full=ns.Length==0?name:ns+"."+name;
+                var shortType=method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
+                var shortName=shortType==null?name:shortType+"."+vanillaMethod.Identifier.ValueText;
+                int end=method.GetLocation().GetLineSpan().EndLinePosition.Line+1;
+                foreach(var target in new[]{name,full,shortName}.Distinct())rows.Add(new("Harmony",full,"Vanilla method definition (decompiled; candidate target, not a patch)\n"+method.ParameterList,Loc(method),target,EndLine:end));
+            }
             var own=method.AttributeLists.SelectMany(x=>x.Attributes).Select(a=>a.ToString()).ToArray();var parent=method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();var inherited=parent?.AttributeLists.SelectMany(x=>x.Attributes).Select(a=>a.ToString()).ToArray()??[];
             var methodAttrs=method.AttributeLists.SelectMany(x=>x.Attributes).ToArray();
             var classAttrs=parent?.AttributeLists.SelectMany(x=>x.Attributes).ToArray()??[];
@@ -130,7 +178,7 @@ internal sealed class AnalysisEngine(Store store)
         units.Add(new(name,loc,Hash(string.Join("\u001f",exact)),Hash(string.Join("\u001f",shape)),tokens.Length,Sequences(norm,false),body.GetLocation().GetLineSpan().EndLinePosition.Line+1,complexity,boilerplate,Sequences(exact,true),Sequences(shape,true),api,literals));
     }
     private static void ReadDll(string file,string rel,List<Finding> rows){using var stream=File.OpenRead(file);using var pe=new PEReader(stream);if(!pe.HasMetadata){rows.Add(new("Assets",Path.GetFileName(file),"Native DLL (not inspected)",rel));return;}var md=pe.GetMetadataReader();foreach(var h in md.AssemblyReferences){var a=md.GetAssemblyReference(h);rows.Add(new("Dependencies",md.GetString(a.Name),"Assembly version: "+a.Version,rel));}foreach(var h in md.TypeDefinitions){var t=md.GetTypeDefinition(h);var name=md.GetString(t.Namespace)+"."+md.GetString(t.Name);rows.Add(new("Source",name,"DLL type metadata",rel));foreach(var mh in t.GetMethods()){var m=md.GetMethodDefinition(mh);rows.Add(new("Source",name+"."+md.GetString(m.Name),"DLL method metadata (IL not analyzed)",rel));}}}
-    private static void ReadWorkbook(string file,string rel,List<Finding> rows,CancellationToken ct)
+    private static void ReadWorkbook(string file,string rel,List<Finding> rows,CancellationToken ct,bool vanilla=false)
     {
         using var zip=ZipFile.OpenRead(file);
         XDocument Load(ZipArchiveEntry entry){if(entry.Length>32_000_000)throw new IOException("Workbook XML exceeds limit.");using var stream=entry.Open();using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=32_000_000});return XDocument.Load(reader);}
@@ -166,7 +214,7 @@ internal sealed class AnalysisEngine(Store store)
                     value=strings[n];
                 }
                 var formula=c.Element(ns+"f")?.Value;if(formula!=null)value="="+formula;
-                if(value.Length>0)rows.Add(new("Data Sheets",name+" / "+(string?)c.Attribute("r"),value+"\nScope: Cell inventory (not compared with vanilla)",rel));
+                if(value.Length>0)rows.Add(new("Data Sheets",name+" / "+(string?)c.Attribute("r"),value+(vanilla?"\nScope: Vanilla cell inventory":"\nScope: Cell inventory (not compared with vanilla)"),rel));
             }
         }
     }

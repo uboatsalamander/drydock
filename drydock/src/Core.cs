@@ -42,7 +42,7 @@ public sealed class Store
         cmd.CommandText="CREATE TABLE IF NOT EXISTS focused_mods (id TEXT PRIMARY KEY); PRAGMA user_version=2;";cmd.ExecuteNonQuery();
     }
     public HashSet<string> ReadFocus(){using var db=Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT id FROM focused_mods";using var r=cmd.ExecuteReader();var ids=new HashSet<string>();while(r.Read())ids.Add(r.GetString(0));return ids;}
-    public void SetFocus(IEnumerable<string> ids,bool focused){using var db=Open();using var tx=db.BeginTransaction();using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText=focused?"INSERT OR IGNORE INTO focused_mods(id) VALUES($id)":"DELETE FROM focused_mods WHERE id=$id";var id=cmd.Parameters.Add("$id",SqliteType.Text);foreach(var value in ids.Distinct()){if(!ulong.TryParse(value,out var n)||n==0)continue;id.Value=value;cmd.ExecuteNonQuery();}tx.Commit();}
+    public void SetFocus(IEnumerable<string> ids,bool focused){using var db=Open();using var tx=db.BeginTransaction();using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText=focused?"INSERT OR IGNORE INTO focused_mods(id) VALUES($id)":"DELETE FROM focused_mods WHERE id=$id";var id=cmd.Parameters.Add("$id",SqliteType.Text);foreach(var value in ids.Distinct()){if(value!=VanillaIndex.Id&&(!ulong.TryParse(value,out var n)||n==0))continue;id.Value=value;cmd.ExecuteNonQuery();}tx.Commit();}
     public int ReconcileRepository(CancellationToken ct)
     {
         EnsureSchema();

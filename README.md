@@ -1,6 +1,6 @@
 # DryDock
 
-DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b032 (uncompiled candidate) (analyzer revision 5).
+DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b033 (Windows build verification pending; analyzer revision 5).
 
 ## Features
 
@@ -8,6 +8,8 @@ DryDock is a portable Windows desktop tool for managing and statically analyzing
 - Per-mod configuration, ignore list and focused mod selection.
 - Static C#, Harmony, DLL metadata, Data Sheets and asset analysis.
 - Source similarity, overlap visualization, SQLite analysis cache and diagnostic logs.
+- Optional UBOAT Vanilla baseline in Analysis, local game metadata and reconstructed C# for game modules.
+- Persistent Network layout, independent All/Focused positions, zoom and pan, nearest-edge selection and same-author similarity filter.
 
 ## Installation for beginners
 
@@ -53,11 +55,11 @@ For source-only updates omit `-build`. To build without updating use `.\build.ps
 
 ## Getting started
 
-Discover UBOAT Workshop mods, select the mods of interest and download them using SteamCMD. Analyze the downloaded mods and use the comparison and overlap views to investigate shared targets, similar code and data changes. Use the ignore list and focused selection to narrow the results.
+Discover UBOAT Workshop mods, select the mods of interest and download them using SteamCMD. Analyze the downloaded mods and use the comparison and overlap views to investigate shared targets, similar code and data changes. Use the ignore list and focused selection to narrow the results. Configure the local game installation in Settings to include UBOAT Vanilla in Analysis. The Analysis toolbar operates on focused or all local entries.
 
 ## Data storage
 
-The application root contains the executable and portable application data. Keep settings, SQLite databases and the ignore list when moving an installation. The runtime folders are:
+The application root contains the executable and portable application data. Keep settings, SQLite databases, the ignore list and map_layout.json when moving an installation. The local vanilla-cache folder contains reconstructed game source for source previews and is never part of the public repository. The runtime folders are:
 
 | Folder | Purpose |
 | --- | --- |
@@ -79,6 +81,6 @@ The application root contains the executable and portable application data. Keep
 
 ## Limitations and roadmap
 
-Analysis is static and syntax-based. Shared targets do not prove incompatibility, and similarity does not establish copying. Game-symbol resolution, vanilla Data Sheets comparison, deployment and runtime integration are planned, not current features.
+Analysis is static and syntax-based. Shared targets do not prove incompatibility, and similarity does not establish copying. Vanilla metadata covers the managed DLLs; reconstructed C# comparison is limited to com.uboat.* and Assembly-CSharp* assemblies. Harmony target matching is a candidate name match, not overload resolution. Semantic vanilla Data Sheets diffs, deployment and runtime integration are planned. Initial vanilla analysis and broad comparisons may be resource intensive.
 
 See [build instructions](drydock/BUILD.txt) and [changelog](drydock/CHANGELOG.txt) for more details.

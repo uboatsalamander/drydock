@@ -10,6 +10,7 @@ using Microsoft.Win32;
 namespace DryDock;
 internal static class VanillaIndex
 {
+    internal const string Id="vanilla:uboat";
     const int Revision=1;
     internal static bool Valid(string p)=>!string.IsNullOrWhiteSpace(p)&&File.Exists(Path.Combine(p,"UBOAT.exe"))&&Directory.Exists(Path.Combine(p,"UBOAT_Data","Managed"));
     static string? Match(string text,string key)=>Regex.Match(text,"\""+Regex.Escape(key)+"\"\\s*\"([^\"]*)\"",RegexOptions.IgnoreCase) is {Success:true} m?m.Groups[1].Value.Replace("\\\\","\\"):null;
@@ -51,7 +52,26 @@ internal static class VanillaIndex
         Exec(c,t,"DELETE FROM baseline; INSERT INTO baseline VALUES($p0,$p1,$p2,$p3)",path,build,DateTimeOffset.UtcNow.ToString("O"),skipped);ct.ThrowIfCancellationRequested();t.Commit();var result=Status(store.Root,path);store.Log($"[Vanilla] {timer.ElapsedMilliseconds}ms; reused={reused}; bytes={new FileInfo(Path.Combine(store.Root,"vanilla.sqlite")).Length}; {result}");return result;
     }
     internal static string Status(string root,string path){if(!File.Exists(Path.Combine(root,"vanilla.sqlite")))return "Not indexed";using var c=Open(root);if(Convert.ToInt32(Exec(c,null,"PRAGMA user_version"))!=Revision)return "Index schema outdated";using var q=c.CreateCommand();q.CommandText="SELECT path,build,indexed,skipped FROM baseline";using var r=q.ExecuteReader();if(!r.Read())return "Not indexed";var stale=!Valid(path)||!string.Equals(path,r.GetString(0),StringComparison.OrdinalIgnoreCase)||BuildId(path)!=r.GetString(1);var result=$"Build {r.GetString(1)} | Indexed {r.GetString(2)} | Skipped {r.GetInt32(3)}";r.Close();q.CommandText="SELECT path,size,stamp FROM assemblies";using(var a=q.ExecuteReader()){int count=0;while(a.Read()){count++;var f=new FileInfo(Path.Combine(path,a.GetString(0)));if(!f.Exists||f.Length!=a.GetInt64(1)||f.LastWriteTimeUtc.Ticks!=a.GetInt64(2))stale=true;}if(Valid(path)&&Directory.GetFiles(Path.Combine(path,"UBOAT_Data","Managed"),"*.dll").Length!=count)stale=true;result+=$" | {count} assemblies";}q.CommandText="SELECT kind,count(*) FROM symbols GROUP BY kind";using(var s=q.ExecuteReader())while(s.Read())result+=$" | {s.GetInt64(1)} {s.GetString(0)}";return (stale?"Possibly outdated / incomplete | ":"Index available | ")+result;}
-    internal static string Search(string root,string term){if(!File.Exists(Path.Combine(root,"vanilla.sqlite")))return "Not indexed";using var c=Open(root);using var q=c.CreateCommand();q.CommandText="SELECT a.name,s.kind,s.type,s.name,s.signature,s.flags,s.token FROM symbols s JOIN assemblies a ON a.path=s.path WHERE instr(lower(s.type||' '||s.name||' '||s.signature),lower($term))>0 LIMIT 501";q.Parameters.AddWithValue("$term",term);using var r=q.ExecuteReader();var lines=new List<string>();while(r.Read()){if(lines.Count==500){lines.Add("More results available; refine search.");break;}lines.Add($"{r.GetString(0)} | {r.GetString(1)} | {r.GetString(2)}::{r.GetString(3)} | {r.GetString(4)} | {r.GetString(5)} | 0x{r.GetInt32(6):X8}");}return lines.Count==0?"No matching symbols":string.Join("\n",lines);}
+    internal static bool IsGameAssembly(string path){var name=Path.GetFileName(path);return name.StartsWith("com.uboat.",StringComparison.OrdinalIgnoreCase)||name.StartsWith("Assembly-CSharp",StringComparison.OrdinalIgnoreCase);}
+    internal static string Fingerprint(string root){using var c=Open(root);using var q=c.CreateCommand();q.CommandText="SELECT path,hash FROM assemblies ORDER BY path";using var rd=q.ExecuteReader();var items=new List<string>();while(rd.Read())items.Add(rd.GetString(0)+"="+rd.GetString(1));return string.Join("\n",items);}
+    internal static void AddMetadataFindings(string root,List<Finding> rows,CancellationToken ct){
+        using var c=Open(root);using var q=c.CreateCommand();q.CommandText="SELECT path,kind,type,name,signature,flags,token FROM symbols ORDER BY path,token";using var rd=q.ExecuteReader();
+        var targets=rows.Where(f=>f.Category=="Harmony"&&f.Target.Length>0).Select(f=>f.Target).ToHashSet(StringComparer.Ordinal);
+        while(rd.Read()){
+            ct.ThrowIfCancellationRequested();var path=rd.GetString(0);var kind=rd.GetString(1);var type=rd.GetString(2);var name=rd.GetString(3);var signature=rd.GetString(4);var detail=$"{kind}: {signature}\nFlags: {rd.GetString(5)}\nMetadata token: 0x{rd.GetInt32(6):X8}\nAssembly: {path}";
+            var qualified=kind=="Type"?type:type+"."+name;
+            rows.Add(new Finding("Source",qualified,detail,path));
+            if(!IsGameAssembly(path))continue;
+            var shortType=type.Split('.').Last().Replace('+','.');
+            var fullType=type.Replace('+','.');
+            if(kind=="Method"&&name.Length>0&&!name.StartsWith("<",StringComparison.Ordinal)){
+                foreach(var target in new[]{fullType+"."+name,shortType+"."+name}.Distinct())if(targets.Add(target))rows.Add(new Finding("Harmony",qualified,"Vanilla method definition (metadata fallback; overload resolution not established)\n"+detail,path,target));
+            }else if(kind is "Field" or "Property"){
+                rows.Add(new Finding("Fields",fullType+"."+name,"Vanilla member declaration\n"+detail,path));
+                if(shortType!=fullType)rows.Add(new Finding("Fields",shortType+"."+name,"Vanilla member declaration\n"+detail,path));
+            }
+        }
+    }
     sealed class Names:ISignatureTypeProvider<string,object?>
     {
         public string Resolve(MetadataReader r,EntityHandle h)=>h.Kind switch{HandleKind.TypeDefinition=>GetTypeFromDefinition(r,(TypeDefinitionHandle)h,0),HandleKind.TypeReference=>GetTypeFromReference(r,(TypeReferenceHandle)h,0),HandleKind.TypeSpecification=>GetTypeFromSpecification(r,null,(TypeSpecificationHandle)h,0),_=>"?"};

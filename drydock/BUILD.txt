@@ -9,7 +9,7 @@ Required:
 3. Windows PowerShell (included in Windows), or PowerShell 7.
 4. Internet access to NuGet for initial dependency restore:
    https://api.nuget.org/v3/index.json
-   Roslyn, AngleSharp and Microsoft.Data.Sqlite are restored automatically.
+   Roslyn, AngleSharp, Microsoft.Data.Sqlite and ICSharpCode.Decompiler are restored automatically.
    Visual Studio, separate MSBuild, Unity and UBOAT are not required to compile.
 
 Open PowerShell in D:\DryDock\drydock (or your relocated source directory).
@@ -34,7 +34,7 @@ could not be independently retrieved during the documentation check.
 Microsoft single-file reference:
 https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview
 SDK and Microsoft reference pages checked 2026-12-30.
-Windows compilation of b030 and b031 succeeded. The latest executable replacement fix and startup still require Windows verification.
+Windows compilation of b030 and b031 succeeded. The user reported b032 functionality working. b033 requires Windows compilation and feature verification.
 
 Optional Git development: install Git for Windows from https://git-scm.com/download/win.
 Run .\initialize_git.ps1 to initialize or configure the root repository and enable publication hooks. Review the staged diff before committing.

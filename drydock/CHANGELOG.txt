@@ -15,3 +15,11 @@ v0.1 b031
 v0.1 b032 (uncompiled candidate)
 - Added optional vanilla game detection, metadata index and symbol search.
 - Separate transactional SQLite baseline with incremental hash reuse.
+
+v0.1 b033 (Windows build verification pending)
+- Simplified Analysis toolbar to focused/all analysis and comparison, plus Overlap map.
+- Removed vanilla analysis and symbol search controls from Settings; game path configuration remains.
+- Added UBOAT Vanilla as a focusable Analysis entry with metadata, local game-code decompilation, cached source previews, base Data Sheets inventory and candidate comparisons.
+- Expanded Network workspace, persisted per-scope node positions/zoom/pan, added Reset layout and Fit to view, and added geometric edge hit detection and highlighting.
+- Added Exclude same author in map Similarity; improved button spacing.
+- Game source stays local; overload resolution and semantic Data Sheets diffs are not implemented.

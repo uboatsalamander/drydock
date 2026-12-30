@@ -16,6 +16,8 @@ TestResults/
 *.db
 *.db-*
 settings.json
+map_layout.json
+vanilla-cache/
 ignore_list.txt
 /workshop/*
 !/workshop/.gitkeep
