@@ -112,9 +112,9 @@ internal sealed class AnalysisEngine(Store store)
                 var ns=string.Join(".",method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n=>n.Name.ToString()));
                 var full=ns.Length==0?name:ns+"."+name;
                 var shortType=method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText;
-                var shortName=shortType==null?name:shortType+"."+vanillaMethod.Identifier.ValueText;
+                var vanillaShortName=shortType==null?name:shortType+"."+vanillaMethod.Identifier.ValueText;
                 int end=method.GetLocation().GetLineSpan().EndLinePosition.Line+1;
-                foreach(var target in new[]{name,full,shortName}.Distinct())rows.Add(new("Harmony",full,"Vanilla method definition (decompiled; candidate target, not a patch)\n"+method.ParameterList,Loc(method),target,EndLine:end));
+                foreach(var target in new[]{name,full,vanillaShortName}.Distinct())rows.Add(new("Harmony",full,"Vanilla method definition (decompiled; candidate target, not a patch)\n"+method.ParameterList,Loc(method),target,EndLine:end));
             }
             var own=method.AttributeLists.SelectMany(x=>x.Attributes).Select(a=>a.ToString()).ToArray();var parent=method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();var inherited=parent?.AttributeLists.SelectMany(x=>x.Attributes).Select(a=>a.ToString()).ToArray()??[];
             var methodAttrs=method.AttributeLists.SelectMany(x=>x.Attributes).ToArray();
