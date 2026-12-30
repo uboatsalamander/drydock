@@ -132,16 +132,17 @@ internal sealed class OverlapMapWindow : Window
         Background=Brush("#15212A");Foreground=Brush("#E2EAF0");FontFamily=new FontFamily("Segoe UI");FontSize=14;
         var root=new DockPanel{Margin=new Thickness(14)};Content=root;
         var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,4)};DockPanel.SetDock(toolbar,Dock.Top);root.Children.Add(toolbar);
-        void Label(string name)=>toolbar.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,8,0)});
-        void AddControl(FrameworkElement control){control.Margin=new Thickness(0,0,12,0);control.VerticalAlignment=VerticalAlignment.Center;toolbar.Children.Add(control);}
+        StackPanel? group=null;
+        void Label(string name){group=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,4,12,4)};group.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,8,0)});toolbar.Children.Add(group);}
+        void AddControl(FrameworkElement control){control.Margin=group==null?new Thickness(0,4,12,4):new Thickness(0,0,8,0);control.VerticalAlignment=VerticalAlignment.Center;if(control is System.Windows.Controls.Primitives.ButtonBase button)button.VerticalContentAlignment=VerticalAlignment.Center;if(group==null)toolbar.Children.Add(control);else group.Children.Add(control);}
         var network=new RadioButton{Content="Network",GroupName="View",IsChecked=true};
         var allScope=new RadioButton{Content="All analyzed mods",GroupName="Scope",IsChecked=true};
         Label("View");AddControl(network);AddControl(matrixView);AddControl(intersectionsView);AddControl(sharedView);
-        Label("Scope");AddControl(allScope);AddControl(focusedScope);
+        Label("Scope");AddControl(allScope);AddControl(focusedScope);group=null;
         var reset=new Button{Content="Reset layout"};AddControl(reset);reset.Click+=(_,_)=>{if(!IsNetwork)return;layouts.Remove(NetworkScope);try{Store.WriteJson(layoutPath,layouts);}catch(Exception ex){status.Text="Layout save failed: "+ex.Message;}positions.Clear();positionScope=null;fitNext=true;Refresh();};
         var fit=new Button{Content="Fit to view"};AddControl(fit);fit.Click+=(_,_)=>{if(IsNetwork)FitNetwork();else{fitNext=true;FitIfNeeded();}};
         Label("Category");foreach(var c in OverlapIndex.Categories){var check=new CheckBox{Content=c,IsChecked=settings.MapCategories.Contains(c),Foreground=EdgeBrush(c)};categories[c]=check;AddControl(check);check.Click+=(_,_)=>{settings.MapCategories=categories.Where(x=>x.Value.IsChecked==true).Select(x=>x.Key).ToArray();Refresh();};}
-        Label("Min. overlap");minimum.ToolTip="Minimum shared targets per category (or block pairs for Similarity)";AddControl(minimum);AddControl(minLabel);
+        Label("Min. overlap");minimum.ToolTip="Minimum shared targets per category (or block pairs for Similarity)";AddControl(minimum);AddControl(minLabel);group=null;
         confidence.Value=Math.Clamp(settings.MapConfidence,1,4);confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);confidencePanel.Children.Add(new TextBlock{Text="Min. confidence  ",VerticalAlignment=VerticalAlignment.Center});confidencePanel.Children.Add(confidence);confidencePanel.Children.Add(confidenceLabel);AddControl(confidencePanel);excludeAuthor.IsChecked=excludeSameAuthor;AddControl(excludeAuthor);excludeAuthor.Click+=(_,_)=>{excludeSameAuthor=excludeAuthor.IsChecked==true;settings.ExcludeSameAuthor=excludeSameAuthor;Refresh();};
         sharedOnly.IsChecked=settings.MapSharedOnly;AddControl(sharedOnly);sharedOnly.Click+=(_,_)=>{settings.MapSharedOnly=sharedOnly.IsChecked==true;Refresh();};
         confidence.ValueChanged+=(_,_)=>{settings.MapConfidence=(int)confidence.Value;confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);Refresh();};
