@@ -26,6 +26,6 @@ try {
     $failed = $true
     Write-Host $_ -ForegroundColor Red
 } finally {
-    if (!$no_pause -and [Environment]::UserInteractive -and !$env:CI -and !$env:GITHUB_ACTIONS -and ![Console]::IsInputRedirected) { [void](Read-Host 'Press Enter to continue') }
+    if (!$no_pause -and [Environment]::UserInteractive -and !$env:CI -and !$env:GITHUB_ACTIONS -and ![Console]::IsInputRedirected) { Write-Host 'Press Enter to continue ...' -NoNewline; [void][Console]::ReadLine() }
 }
 if ($failed) { throw 'DryDock operation failed.' }

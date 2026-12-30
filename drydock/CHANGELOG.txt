@@ -6,3 +6,5 @@ v0.1 b030
 v0.1 b031
 - Restructured repository and added runtime directory placeholders.
 - Updated build and Git initialization/update tooling.
+- Fixed initialization of empty Git repositories and synchronized tracked files during updates.
+- Simplified ignore rules and console pause prompts.

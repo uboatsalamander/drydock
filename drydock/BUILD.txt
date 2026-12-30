@@ -42,3 +42,5 @@ Run .\initialize_git.ps1 to initialize or configure the root repository and enab
 Update sources: .\update_from_git.ps1
 Update and build: .\update_from_git.ps1 -build
 Use -no_pause for unattended execution. Legacy nested Git repositories are not migrated.
+
+Updates synchronize tracked files to origin/main, overwriting local changes and restoring missing files. No git clean is performed.

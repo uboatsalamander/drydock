@@ -15,4 +15,4 @@ Windows 10/11, .NET 8 SDK and NuGet access. Extract or clone the repository into
 
 The repository contains application source, not downloaded mods or user data. No compiled binary is bundled in a source archive. See `build.ps1` and `run.ps1` for build commands. b030 compiled on Windows; b031 validation is pending.
 
-Run ./initialize_git.ps1 to configure Git, or ./update_from_git.ps1 to update sources. Add -build to publish after updating. Existing local changes must be reviewed before updating. Scripts accept -no_pause for automation.
+Run ./initialize_git.ps1 to configure Git, or ./update_from_git.ps1 to update sources. Add -build to publish after updating. Updates overwrite tracked local changes and restore missing tracked files. Untracked data is not cleaned; paths obstructing tracked files may be replaced. Scripts accept -no_pause for automation.

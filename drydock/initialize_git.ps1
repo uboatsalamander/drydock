@@ -30,8 +30,9 @@ try {
     Invoke-Git config --local core.hooksPath drydock/.githooks
     Invoke-Git config --local core.autocrlf false
     Invoke-Git fetch origin main
-    & git.exe -C $root rev-parse --verify HEAD 2>$null | Out-Null
+    & git.exe -C $root rev-parse --verify --quiet HEAD | Out-Null
     if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Attaching repository history...'
         # Attach history without overwriting existing ZIP files.
         Invoke-Git reset --mixed origin/main
     }
@@ -45,6 +46,6 @@ try {
     $failed = $true
     Write-Host $_ -ForegroundColor Red
 } finally {
-    if (!$no_pause -and [Environment]::UserInteractive -and !$env:CI -and !$env:GITHUB_ACTIONS -and ![Console]::IsInputRedirected) { [void](Read-Host 'Press Enter to continue') }
+    if (!$no_pause -and [Environment]::UserInteractive -and !$env:CI -and !$env:GITHUB_ACTIONS -and ![Console]::IsInputRedirected) { Write-Host 'Press Enter to continue ...' -NoNewline; [void][Console]::ReadLine() }
 }
 if ($failed) { throw 'DryDock operation failed.' }

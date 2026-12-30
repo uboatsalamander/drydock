@@ -1,10 +1,10 @@
 # Private documentation — no exceptions until individually approved.
 *.[mM][dD]
 *.[mM][aA][rR][kK][dD][oO][wW][nN]
-/[dD][oO][cC][sS]/
+[dD][oO][cC][sS]/
 # Runtime data and generated files (defense in depth; normally outside repo).
-**/bin/
-**/obj/
+bin/
+obj/
 artifacts/
 .vs/
 *.user
@@ -40,11 +40,9 @@ backups/
 *.pem
 *.key
 
-# Explicit private agent instructions (any directory, case-insensitive)
-[aA][gG][eE][nN][tT][sS].[mM][dD]
+# Additional Markdown extensions
 *.[mM][dD][oO][wW][nN]
 *.[mM][kK][dD]
 *.[mM][kK][dD][nN]
 *.[mM][dD][xX]
 
-/drydock/docs/
