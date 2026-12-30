@@ -34,8 +34,11 @@ could not be independently retrieved during the documentation check.
 Microsoft single-file reference:
 https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview
 SDK and Microsoft reference pages checked 2026-12-30.
-Windows compilation and startup of b030 remain to be verified.
+Windows compilation of b030 succeeded; b031 build and startup remain to be verified.
 
 Optional Git development: install Git for Windows from https://git-scm.com/download/win.
-After cloning or initializing the source repository, run .\install-git-protection.ps1
-once to enable local publication hooks. Review the staged diff before committing.
+Run .\initialize_git.ps1 to initialize or configure the root repository and enable publication hooks. Review the staged diff before committing.
+
+Update sources: .\update_from_git.ps1
+Update and build: .\update_from_git.ps1 -build
+Use -no_pause for unattended execution. Legacy nested Git repositories are not migrated.

@@ -1,0 +1,8 @@
+DryDock - Changelog
+
+v0.1 b030
+- Initial public release.
+
+v0.1 b031
+- Restructured repository and added runtime directory placeholders.
+- Updated build and Git initialization/update tooling.

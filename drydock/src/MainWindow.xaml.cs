@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b030"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b031"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
@@ -81,7 +81,7 @@ public partial class MainWindow : Window
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
         else if(page=="Settings"){Summary.Text="Database storage and maintenance";if(active==null)LoadDatabaseStats();}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b030."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b031."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
     }
     private void WorkshopSelectionChanged(object sender,SelectionChangedEventArgs e)
     {

@@ -7,7 +7,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_,args)=>Diagnostic("UI unhandled",args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_,args)=>Diagnostic($"Process unhandled; terminating={args.IsTerminating}",args.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_,args)=>Diagnostic("Unobserved task",args.Exception);
-        Diagnostic("Startup","v0.1 b030");
+        Diagnostic("Startup","v0.1 b031");
         base.OnStartup(e);
     }
     protected override void OnExit(ExitEventArgs e)
