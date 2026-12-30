@@ -8,3 +8,5 @@ v0.1 b031
 - Updated build and Git initialization/update tooling.
 - Fixed initialization of empty Git repositories and synchronized tracked files during updates.
 - Simplified ignore rules and console pause prompts.
+- Added colored step-by-step script output and single outer error pause.
+- Fixed executable replacement and recognized legacy hooksPath.
