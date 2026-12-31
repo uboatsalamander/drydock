@@ -1,3 +1,6 @@
+// DryDock - Copyright (c) 2026 uboatsalamander
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// https://creativecommons.org/licenses/by-nc-sa/4.0/
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;

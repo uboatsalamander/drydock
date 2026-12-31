@@ -84,3 +84,7 @@ The application root contains the executable and portable application data. Keep
 Analysis is static and syntax-based. Shared targets do not prove incompatibility, and similarity does not establish copying. Vanilla metadata covers the managed DLLs; reconstructed C# comparison is limited to com.uboat.* and Assembly-CSharp* assemblies. Harmony target matching is a candidate name match, not overload resolution. Semantic vanilla Data Sheets diffs, deployment and runtime integration are planned. Initial vanilla analysis and broad comparisons may be resource intensive.
 
 See [build instructions](drydock/BUILD.txt) and [changelog](drydock/CHANGELOG.txt) for more details.
+
+## License
+
+Original DryDock project files are copyright (c) 2026 uboatsalamander and licensed under [CC BY-NC-SA 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/). See LICENSE. Third-party dependencies and game content retain their respective licenses.

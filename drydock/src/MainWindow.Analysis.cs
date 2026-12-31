@@ -1,3 +1,6 @@
+// DryDock - Copyright (c) 2026 uboatsalamander
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// https://creativecommons.org/licenses/by-nc-sa/4.0/
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -40,7 +43,7 @@ public partial class MainWindow
         if(store==null||AnalysisMods==null||renderingAnalysis)return;
         renderingAnalysis=true;
         try{
-            if(AnalysisTabs.Children.Count==0)foreach(var tab in new[]{"Summary","Harmony","Parameters","Fields","Data Sheets","Assets","Dependencies","Source","Conflicts","Similarity"}){var button=new Button{Content=tab,Padding=new Thickness(9,2,9,2)};button.Click+=(_,_)=>{analysisTab=tab;ClearProbe();ShowAnalysis();};AnalysisTabs.Children.Add(button);}
+            if(AnalysisTabs.Children.Count==0)foreach(var tab in new[]{"Summary","Harmony","Parameters","Fields","Data Sheets","Assets","Dependencies","Source","Conflicts","Similarity"}){var button=new Button{Content=tab,ToolTip=tab switch {"Summary"=>"Show analysis coverage and status.","Harmony"=>"Inspect detected Harmony patch targets.","Parameters"=>"Inspect detected parameter modifications.","Fields"=>"Inspect field access and modification candidates.","Data Sheets"=>"Inspect detected spreadsheet data and changes.","Assets"=>"Inspect asset inventory and references.","Dependencies"=>"Inspect detected dependencies.","Source"=>"Inspect available source and decompiled code findings.","Conflicts"=>"Inspect candidate overlaps between mods.","Similarity"=>"Inspect matching code blocks and confidence levels.",_=>tab},Padding=new Thickness(9,2,9,2)};button.Click+=(_,_)=>{analysisTab=tab;ClearProbe();ShowAnalysis();};AnalysisTabs.Children.Add(button);}
             var selected=AnalysisMods.SelectedItems.Cast<AnalysisRow>().Select(x=>x.Mod.Id).ToHashSet();var query=AnalysisSearch.Text.Trim();var local=AnalysisLocalMods();
             // Never retain verified results after a snapshot has changed via repository operations.
             foreach(var key in verifiedAnalysis.Keys.Where(id=>!local.Any(m=>m.Id==id)).ToArray())verifiedAnalysis.Remove(key);

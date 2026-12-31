@@ -1,3 +1,6 @@
+Copyright (c) 2026 uboatsalamander | CC BY-NC-SA 4.0
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
 DryDock - Changelog
 
 v0.1 b030
@@ -23,3 +26,7 @@ v0.1 b033 (Windows build verification pending)
 - Expanded Network workspace, persisted per-scope node positions/zoom/pan, added Reset layout and Fit to view, and added geometric edge hit detection and highlighting.
 - Added Exclude same author in map Similarity; improved button spacing.
 - Game source stays local; overload resolution and semantic Data Sheets diffs are not implemented.
+
+v0.1 b034 (Windows build verification pending)
+- Added explanatory UI tooltips and improved tooltip presentation.
+- Added CC BY-NC-SA 4.0 licensing for original project files.

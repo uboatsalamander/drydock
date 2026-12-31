@@ -1,3 +1,6 @@
+// DryDock - Copyright (c) 2026 uboatsalamander
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// https://creativecommons.org/licenses/by-nc-sa/4.0/
 using System.IO;
 using System.Globalization;
 using System.ComponentModel;
@@ -18,7 +21,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b033"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b034"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
@@ -81,7 +84,7 @@ public partial class MainWindow : Window
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
         else if(page=="Settings"){Summary.Text="Game index and database maintenance";if(active==null){LoadDatabaseStats();LoadVanilla();}}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b033."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b034."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
     }
     private void WorkshopSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -149,8 +152,8 @@ public partial class MainWindow : Window
         var panel=new StackPanel{Margin=new Thickness(20)};
         panel.Children.Add(new TextBlock{Text=message,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,18)});
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        var ok=new Button{Content="OK",IsDefault=true,MinWidth=80};ok.Click+=(_,_)=>dialog.DialogResult=true;buttons.Children.Add(ok);
-        if(confirm){var cancel=new Button{Content="Cancel",IsCancel=true,MinWidth=80};buttons.Children.Add(cancel);}
+        var ok=new Button{Content="OK",ToolTip="Confirm and close this dialog.",IsDefault=true,MinWidth=80};ok.Click+=(_,_)=>dialog.DialogResult=true;buttons.Children.Add(ok);
+        if(confirm){var cancel=new Button{Content="Cancel",ToolTip="Close without confirming.",IsCancel=true,MinWidth=80};buttons.Children.Add(cancel);}
         panel.Children.Add(buttons);dialog.Content=panel;return dialog.ShowDialog()==true;
     }
     private void OpenWorkshop(object sender,RoutedEventArgs e)=>Navigation.SelectedIndex=1;
@@ -235,7 +238,7 @@ public partial class MainWindow : Window
         bool repositoryPage=page=="Repository";
         store.Log($"[Menu] {page}: {mod.Id} opened.");
         var menu=new ContextMenu{Style=(Style)FindResource("RowContextMenuStyle"),Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(38,59,73)),Foreground=System.Windows.Media.Brushes.White};
-        void Add(string label,string icon,Func<Task> action,bool enabled=true){var item=new MenuItem{Header=label,Icon=MenuIcon(icon),Style=(Style)FindResource("RowMenuItemStyle"),IsEnabled=enabled};item.Click+=async (_,_)=>{try{store.Log($"[Menu] {mod.Id}: {label} clicked.");await action();}catch(Exception ex){store.Log($"[Menu] {mod.Id}: {label} failed: {ex}");ShowDialog(ex.Message,false);}};menu.Items.Add(item);}
+        void Add(string label,string icon,Func<Task> action,bool enabled=true){var item=new MenuItem{Header=label,ToolTip=label switch {"Show detailed info"=>"Display detailed Workshop metadata for this mod.","Open workshop page"=>"Open the Steam Workshop listing in your browser.","Open local directory"=>"Open the downloaded mod directory in Explorer.","Download / update"=>"Download this mod or update its local copy.","Force download"=>"Download this mod again even if its local copy is current.","Delete local data"=>"Remove the local downloaded data for this mod.",_=>label},Icon=MenuIcon(icon),Style=(Style)FindResource("RowMenuItemStyle"),IsEnabled=enabled};item.Click+=async (_,_)=>{try{store.Log($"[Menu] {mod.Id}: {label} clicked.");await action();}catch(Exception ex){store.Log($"[Menu] {mod.Id}: {label} failed: {ex}");ShowDialog(ex.Message,false);}};menu.Items.Add(item);}
         Add("Show detailed info","M 8,1 A 7,7 0 1 1 8,15 A 7,7 0 1 1 8,1 M 8,7 L 8,12 M 8,4 L 8,4.5",async ()=>await ModDetails.ShowAsync(this,mod.Mod,store));
         Add("Open workshop page","M 7,2 L 2,2 2,14 14,14 14,9 M 9,1 L 15,1 15,7 M 15,1 L 7,9",()=>{ModDetails.Open(ModDetails.Url(mod.Mod));return Task.CompletedTask;});
         string? local=null;try{local=ModDetails.LocalDirectory(mod.Mod,store.Root);}catch(Exception ex){store.Log(ex.Message);}

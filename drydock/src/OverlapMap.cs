@@ -1,3 +1,6 @@
+// DryDock - Copyright (c) 2026 uboatsalamander
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// https://creativecommons.org/licenses/by-nc-sa/4.0/
 using System.IO;
 using Path=System.IO.Path;
 using System.Text.Json;
@@ -36,16 +39,16 @@ internal sealed class OverlapMapWindow : Window
     private readonly string[] initiallySelected;private readonly string[] initiallyFocused;
     private readonly Action<string,string?,string,HashSet<string>?> probe;
     private readonly int totalLocal;
-    private readonly RadioButton focusedScope=new(){Content="Focused mods",GroupName="Scope"};
-    private readonly RadioButton matrixView=new(){Content="Overlap matrix",GroupName="View"};
-    private readonly RadioButton sharedView=new(){Content="Shared targets",GroupName="View"};
-    private readonly CheckBox sharedOnly=new(){Content="Shared only",IsChecked=true};
+    private readonly RadioButton focusedScope=new(){Content="Focused mods",ToolTip="Limit the map to analyzed mods in the focus set.",GroupName="Scope"};
+    private readonly RadioButton matrixView=new(){Content="Overlap matrix",ToolTip="Show pairwise overlap counts in a grid; select a cell to inspect shared findings.",GroupName="View"};
+    private readonly RadioButton sharedView=new(){Content="Shared targets",ToolTip="List target candidates across the selected mods.",GroupName="View"};
+    private readonly CheckBox sharedOnly=new(){Content="Shared only",ToolTip="Hide targets that are not shared by multiple mods.",IsChecked=true};
     private readonly Slider confidence=new(){Minimum=1,Maximum=4,Value=2,Width=110,TickFrequency=1,IsSnapToTickEnabled=true};
     private readonly TextBlock confidenceLabel=new(){MinWidth=75};
     private readonly StackPanel confidencePanel=new(){Orientation=Orientation.Horizontal};
     private readonly Settings settings;
     private int ConfidenceLevel=>Math.Max(1,settings.MapConfidence);
-    private readonly RadioButton intersectionsView=new(){Content="Intersections",GroupName="View"};
+    private readonly RadioButton intersectionsView=new(){Content="Intersections",ToolTip="Show exact groups of mods sharing target candidates.",GroupName="View"};
     private readonly Dictionary<string,CheckBox> categories=new();
     private readonly Slider minimum=new(){Minimum=1,Maximum=1,Value=1,Width=150,TickFrequency=1,IsSnapToTickEnabled=true,SmallChange=1,LargeChange=5};
     private readonly TextBlock minLabel=new(){Text="1",MinWidth=34,VerticalAlignment=VerticalAlignment.Center};
@@ -71,7 +74,7 @@ internal sealed class OverlapMapWindow : Window
     private string? positionScope;
     private readonly string layoutPath;
     private readonly Dictionary<string,string> authorIds;
-    private readonly CheckBox excludeAuthor=new(){Content="Exclude same author"};
+    private readonly CheckBox excludeAuthor=new(){Content="Exclude same author",ToolTip="Hide similarity matches between mods with the same known author."};
     private bool excludeSameAuthor;
     private sealed class SavedLayout {
         public SavedLayout(){}
@@ -135,15 +138,15 @@ internal sealed class OverlapMapWindow : Window
         StackPanel? group=null;
         void Label(string name){group=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,4,12,4)};group.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,8,0)});toolbar.Children.Add(group);}
         void AddControl(FrameworkElement control){control.Margin=group==null?new Thickness(0,4,12,4):new Thickness(0,0,8,0);control.VerticalAlignment=VerticalAlignment.Center;if(control is System.Windows.Controls.Primitives.ButtonBase button)button.VerticalContentAlignment=VerticalAlignment.Center;if(group==null)toolbar.Children.Add(control);else group.Children.Add(control);}
-        var network=new RadioButton{Content="Network",GroupName="View",IsChecked=true};
-        var allScope=new RadioButton{Content="All analyzed mods",GroupName="Scope",IsChecked=true};
+        var network=new RadioButton{Content="Network",ToolTip="Display mods as nodes and overlaps as connecting edges.",GroupName="View",IsChecked=true};
+        var allScope=new RadioButton{Content="All analyzed mods",ToolTip="Include every analyzed mod in the map.",GroupName="Scope",IsChecked=true};
         Label("View");AddControl(network);AddControl(matrixView);AddControl(intersectionsView);AddControl(sharedView);
         Label("Scope");AddControl(allScope);AddControl(focusedScope);group=null;
-        var reset=new Button{Content="Reset layout"};AddControl(reset);reset.Click+=(_,_)=>{if(!IsNetwork)return;layouts.Remove(NetworkScope);try{Store.WriteJson(layoutPath,layouts);}catch(Exception ex){status.Text="Layout save failed: "+ex.Message;}positions.Clear();positionScope=null;fitNext=true;Refresh();};
-        var fit=new Button{Content="Fit to view"};AddControl(fit);fit.Click+=(_,_)=>{if(IsNetwork)FitNetwork();else{fitNext=true;FitIfNeeded();}};
-        Label("Category");foreach(var c in OverlapIndex.Categories){var check=new CheckBox{Content=c,IsChecked=settings.MapCategories.Contains(c),Foreground=EdgeBrush(c)};categories[c]=check;AddControl(check);check.Click+=(_,_)=>{settings.MapCategories=categories.Where(x=>x.Value.IsChecked==true).Select(x=>x.Key).ToArray();Refresh();};}
+        var reset=new Button{Content="Reset layout",ToolTip="Discard saved node positions for this network scope and refit the map."};AddControl(reset);reset.Click+=(_,_)=>{if(!IsNetwork)return;layouts.Remove(NetworkScope);try{Store.WriteJson(layoutPath,layouts);}catch(Exception ex){status.Text="Layout save failed: "+ex.Message;}positions.Clear();positionScope=null;fitNext=true;Refresh();};
+        var fit=new Button{Content="Fit to view",ToolTip="Adjust zoom and pan to fit the current visualization."};AddControl(fit);fit.Click+=(_,_)=>{if(IsNetwork)FitNetwork();else{fitNext=true;FitIfNeeded();}};
+        Label("Category");foreach(var c in OverlapIndex.Categories){var check=new CheckBox{Content=c,ToolTip="Show or hide overlap findings in the "+c+" category.",IsChecked=settings.MapCategories.Contains(c),Foreground=EdgeBrush(c)};categories[c]=check;AddControl(check);check.Click+=(_,_)=>{settings.MapCategories=categories.Where(x=>x.Value.IsChecked==true).Select(x=>x.Key).ToArray();Refresh();};}
         Label("Min. overlap");minimum.ToolTip="Minimum shared targets per category (or block pairs for Similarity)";AddControl(minimum);AddControl(minLabel);group=null;
-        confidence.Value=Math.Clamp(settings.MapConfidence,1,4);confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);confidencePanel.Children.Add(new TextBlock{Text="Min. confidence  ",VerticalAlignment=VerticalAlignment.Center});confidencePanel.Children.Add(confidence);confidencePanel.Children.Add(confidenceLabel);AddControl(confidencePanel);excludeAuthor.IsChecked=excludeSameAuthor;AddControl(excludeAuthor);excludeAuthor.Click+=(_,_)=>{excludeSameAuthor=excludeAuthor.IsChecked==true;settings.ExcludeSameAuthor=excludeSameAuthor;Refresh();};
+        confidence.ToolTip="Set the minimum confidence for code similarity matches.";confidence.Value=Math.Clamp(settings.MapConfidence,1,4);confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);confidencePanel.Children.Add(new TextBlock{Text="Min. confidence  ",VerticalAlignment=VerticalAlignment.Center});confidencePanel.Children.Add(confidence);confidencePanel.Children.Add(confidenceLabel);AddControl(confidencePanel);excludeAuthor.IsChecked=excludeSameAuthor;AddControl(excludeAuthor);excludeAuthor.Click+=(_,_)=>{excludeSameAuthor=excludeAuthor.IsChecked==true;settings.ExcludeSameAuthor=excludeSameAuthor;Refresh();};
         sharedOnly.IsChecked=settings.MapSharedOnly;AddControl(sharedOnly);sharedOnly.Click+=(_,_)=>{settings.MapSharedOnly=sharedOnly.IsChecked==true;Refresh();};
         confidence.ValueChanged+=(_,_)=>{settings.MapConfidence=(int)confidence.Value;confidenceLabel.Text=SimilarityConfidence.Label((int)confidence.Value);Refresh();};
         if(settings.MapFocused){focusedScope.IsChecked=true;}
@@ -151,7 +154,7 @@ internal sealed class OverlapMapWindow : Window
         var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=280});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(6)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(300),MinWidth=200});root.Children.Add(layout);
         canvas.HorizontalAlignment=HorizontalAlignment.Left;canvas.VerticalAlignment=VerticalAlignment.Top;viewport.Children.Add(canvas);layout.Children.Add(viewport);var splitter=new GridSplitter{Width=6,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns,ResizeBehavior=GridResizeBehavior.PreviousAndNext,Background=Brush("#344956")};Grid.SetColumn(splitter,1);layout.Children.Add(splitter);
         var side=new DockPanel{Margin=new Thickness(10,0,0,0)};Grid.SetColumn(side,2);layout.Children.Add(side);DockPanel.SetDock(detailTitle,Dock.Top);side.Children.Add(detailTitle);var hint=new TextBlock{Text="Select a node or connection. Double-click a result to inspect it in Analysis.",TextWrapping=TextWrapping.Wrap,Foreground=Brush("#A9BDCA"),Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(hint,Dock.Top);side.Children.Add(hint);
-        var inspect=new Button{Content="Open selected result in Analysis",Margin=new Thickness(0,8,0,0)};inspect.Click+=(_,_)=>InspectTarget();DockPanel.SetDock(inspect,Dock.Bottom);side.Children.Add(inspect);targets.Background=Brush("#15212A");targets.BorderBrush=Brush("#405563");targets.MouseDoubleClick+=(_,_)=>InspectTarget();side.Children.Add(targets);
+        var inspect=new Button{Content="Open selected result in Analysis",ToolTip="Navigate to the selected overlap finding in Analysis.",Margin=new Thickness(0,8,0,0)};inspect.Click+=(_,_)=>InspectTarget();DockPanel.SetDock(inspect,Dock.Bottom);side.Children.Add(inspect);targets.Background=Brush("#15212A");targets.BorderBrush=Brush("#405563");targets.MouseDoubleClick+=(_,_)=>InspectTarget();side.Children.Add(targets);
         void ViewChanged(){if(!ready)return;positionScope=null;fitNext=true;Refresh();}
         network.Checked+=(_,_)=>ViewChanged();matrixView.Checked+=(_,_)=>ViewChanged();intersectionsView.Checked+=(_,_)=>ViewChanged();sharedView.Checked+=(_,_)=>ViewChanged();
         allScope.Checked+=(_,_)=>{settings.MapFocused=false;fitNext=true;Refresh();};
@@ -279,7 +282,7 @@ internal sealed class OverlapMapWindow : Window
     private void DrawShared(string[] ids,List<IntersectionGroup> groups,int min){
         var data=groups.Where(g=>g.Count>=min&&System.Numerics.BitOperations.PopCount((uint)g.Mask)>1).SelectMany(g=>g.Keys.Select(k=>(Group:g,Key:k))).OrderByDescending(x=>System.Numerics.BitOperations.PopCount((uint)x.Group.Mask)).ThenBy(x=>x.Key).ToArray();
         canvas.Width=Math.Max(850,420+ids.Length*100);canvas.Height=700;
-        var panel=new DockPanel{Width=canvas.Width,Height=700};canvas.Children.Add(panel);var search=new TextBox{Margin=new Thickness(5)};DockPanel.SetDock(search,Dock.Top);panel.Children.Add(search);var list=new ListBox{Background=Brush("#15212A")};panel.Children.Add(list);
+        var panel=new DockPanel{Width=canvas.Width,Height=700};canvas.Children.Add(panel);var search=new TextBox{ToolTip="Filter the shared target list by text.",Margin=new Thickness(5)};DockPanel.SetDock(search,Dock.Top);panel.Children.Add(search);var list=new ListBox{Background=Brush("#15212A")};panel.Children.Add(list);
         var header=new TextBlock{Text="Target / participating mods (ordered by number of mods)",Margin=new Thickness(5)};DockPanel.SetDock(header,Dock.Top);panel.Children.Remove(list);panel.Children.Add(header);panel.Children.Add(list);
         void Filter(){list.ItemsSource=data.Where(x=>x.Key.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).Select(x=>new MapTarget(OverlapIndex.Category(x.Key),OverlapIndex.Label(x.Key)+"  |  "+string.Join(" / ",ids.Where((_,i)=>(x.Group.Mask&(1<<i))!=0).Select(id=>reports[id].Title)),x.Key)).ToArray();}list.DisplayMemberPath="Label";search.TextChanged+=(_,_)=>Filter();Filter();list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is not MapTarget t)return;var entry=data.First(x=>x.Key==t.Key);SelectIntersection(ids,entry.Group);targets.SelectedItem=targets.Items.Cast<MapTarget>().FirstOrDefault(x=>x.Key==t.Key);};list.MouseDoubleClick+=(_,_)=>InspectTarget();status.Text=$"Shared targets: {data.Length}. Search by target name.";
     }
@@ -298,7 +301,7 @@ internal sealed class OverlapMapWindow : Window
         for(int i=0;i<ids.Length;i++){
             var fill=Brush(colors[i]);fill.Opacity=.20;var center=centers[i];
             At(new Ellipse{Width=350,Height=350,Fill=fill,Stroke=Brush(colors[i]),StrokeThickness=2,IsHitTestVisible=false},center.X-175,center.Y-175);
-            string id=ids[i];var label=new Button{Content=Short(reports[id].Title,45),Foreground=Brush(colors[i]),MaxWidth=235};label.Click+=(_,_)=>SelectNode(id);At(label,center.X-100,i==2?602:18);
+            string id=ids[i];var label=new Button{Content=Short(reports[id].Title,45),ToolTip="Inspect this mod and its target candidates.",Foreground=Brush(colors[i]),MaxWidth=235};label.Click+=(_,_)=>SelectNode(id);At(label,center.X-100,i==2?602:18);
         }
         var points=ids.Length==2?new Dictionary<int,Point>{{1,new(220,280)},{2,new(560,280)},{3,new(390,280)}}:new Dictionary<int,Point>{{1,new(205,195)},{2,new(575,195)},{4,new(390,500)},{3,new(390,175)},{5,new(285,365)},{6,new(495,365)},{7,new(390,302)}};
         foreach(var pair in points){var group=groups.FirstOrDefault(g=>g.Mask==pair.Key)??new IntersectionGroup(pair.Key,0,[]);if(group.Count<min)continue;var b=new Button{Content=group.Count.ToString(),MinWidth=56,FontSize=21,ToolTip="Inspect exact intersection"};b.Click+=(_,_)=>SelectIntersection(ids,group);At(b,pair.Value.X-28,pair.Value.Y-18);}

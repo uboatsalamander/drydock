@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# DryDock - Copyright (c) 2026 uboatsalamander
+# SPDX-License-Identifier: CC-BY-NC-SA-4.0
+# https://creativecommons.org/licenses/by-nc-sa/4.0/
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 exec bash "$root/drydock/.githooks/check-publication" --index

@@ -1,3 +1,6 @@
+// DryDock - Copyright (c) 2026 uboatsalamander
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// https://creativecommons.org/licenses/by-nc-sa/4.0/
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
@@ -60,7 +63,7 @@ internal static class ModDetails
         NativeTheme.Apply(dialog);
         var layout=new DockPanel{Margin=new Thickness(20)};
         var header=new StackPanel(); var title=Text(mod.Title,23);title.FontWeight=FontWeights.SemiBold;header.Children.Add(title);
-        var open=new Button{Content="Open workshop page",HorizontalAlignment=System.Windows.HorizontalAlignment.Left};open.Click+=(_,_)=>{try{Open(Url(mod));}catch(Exception ex){store.Log(ex.ToString());}};header.Children.Add(open);DockPanel.SetDock(header,Dock.Top);layout.Children.Add(header);
+        var open=new Button{Content="Open workshop page",ToolTip="Open this mod on the Steam Workshop in your browser.",HorizontalAlignment=System.Windows.HorizontalAlignment.Left};open.Click+=(_,_)=>{try{Open(Url(mod));}catch(Exception ex){store.Log(ex.ToString());}};header.Children.Add(open);DockPanel.SetDock(header,Dock.Top);layout.Children.Add(header);
         var document=new FlowDocument{Foreground=Brush("#E2EAF0"),Background=Brush("#15212A"),FontFamily=owner.FontFamily,FontSize=14,PagePadding=new Thickness(8),ColumnWidth=10000};
         document.Blocks.Add(new Paragraph(new Run("Loading Workshop description…")));
         var viewer=new FlowDocumentScrollViewer{Document=document,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,IsToolBarVisible=false,Background=Brush("#15212A")};layout.Children.Add(viewer);dialog.Content=layout;
