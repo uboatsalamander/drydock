@@ -49,3 +49,5 @@ Use -no_pause for unattended execution. Legacy nested Git repositories are not m
 Updates synchronize tracked files to origin/main, overwriting local changes and restoring missing files. No git clean is performed.
 
 Close DryDock before updating with -build. Known legacy hooksPath .githooks is migrated automatically; unknown custom paths require manual review. See ../README.md for beginner installation instructions.
+
+ b036: Windows build and performance verification pending. SQLite schema adds file_fingerprint; retain database.sqlite when updating.

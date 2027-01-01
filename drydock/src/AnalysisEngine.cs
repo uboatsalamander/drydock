@@ -61,13 +61,13 @@ internal sealed class AnalysisEngine(Store store)
     private void Save(ModAnalysis a,bool steam=false){var timer=System.Diagnostics.Stopwatch.StartNew();var payload=AnalysisStorage.Encode(a);Diagnostic?.Invoke($"Encode {a.Id}: {timer.ElapsedMilliseconds} ms, {payload.Length} bytes");timer.Restart();using var db=Open();using var cmd=db.CreateCommand();cmd.CommandText=$"INSERT INTO {Table(steam)} VALUES ($id,$rev,$hash,$payload) ON CONFLICT(id) DO UPDATE SET revision=$rev,fingerprint=$hash,payload=$payload";cmd.Parameters.AddWithValue("$id",a.Id);cmd.Parameters.AddWithValue("$rev",Revision);cmd.Parameters.AddWithValue("$hash",a.Fingerprint);cmd.Parameters.Add("$payload",SqliteType.Blob).Value=payload;cmd.ExecuteNonQuery();Diagnostic?.Invoke($"SQLite write {a.Id}: {timer.ElapsedMilliseconds} ms");store.Log($"[Database] {a.Id}: analysis payload {payload.Length:N0} bytes (compressed)");}
     private static string Hash(string s)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
     internal static IEnumerable<string> Files(string root,CancellationToken ct){var pending=new Stack<string>();pending.Push(root);while(pending.Count>0){ct.ThrowIfCancellationRequested();var dir=pending.Pop();if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;foreach(var entry in Directory.EnumerateFileSystemEntries(dir)){ct.ThrowIfCancellationRequested();var attr=File.GetAttributes(entry);if((attr&FileAttributes.ReparsePoint)!=0)continue;if((attr&FileAttributes.Directory)!=0)pending.Push(entry);else yield return entry;}}}
-    private static string FingerprintFiles(string root,string[] files,CancellationToken ct)
+    private static string FingerprintFiles(string root,string[] files,CancellationToken ct,FingerprintCache cache)
     {
         using var fingerprint=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer=new byte[65536];foreach(var file in files){ct.ThrowIfCancellationRequested();fingerprint.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(root,file)+"\0"));using var fs=File.OpenRead(file);int n;using var fh=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);while((n=fs.Read(buffer))>0){ct.ThrowIfCancellationRequested();fh.AppendData(buffer,0,n);}fingerprint.AppendData(fh.GetHashAndReset());}
+        foreach(var file in files){ct.ThrowIfCancellationRequested();fingerprint.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(root,file)+"\0"));fingerprint.AppendData(cache.Hash(file,ct));}
         return Convert.ToHexString(fingerprint.GetHashAndReset());
     }
-    public ModAnalysis? RestoreCached(Mod mod,CancellationToken ct)
+    public ModAnalysis? RestoreCached(Mod mod,CancellationToken ct,bool full=false,IReadOnlyDictionary<string,ModAnalysis>? memory=null)
     {
         if(!HasCandidate(mod.Id))return null;
         if(mod.Id==VanillaIndex.Id)
@@ -75,26 +75,28 @@ internal sealed class AnalysisEngine(Store store)
             var path=Path.GetFullPath(mod.Folder);
             // Validate actual assembly contents against the persisted baseline,
             // without rebuilding the index or running the decompiler.
-            if(!VanillaIndex.MatchesFiles(store.Root,path,ct))return null;
+            using var cache=new FingerprintCache(store.Root,full);
+            if(!VanillaIndex.MatchesFiles(store.Root,path,ct,cache)){cache.Complete();return null;}
             var sheetRoot=Path.Combine(path,"UBOAT_Data","Data Sheets");
             var sheets=Directory.Exists(sheetRoot)?Files(sheetRoot,ct).Where(f=>Path.GetExtension(f).Equals(".xlsx",StringComparison.OrdinalIgnoreCase)).OrderBy(f=>f,StringComparer.Ordinal).ToArray():Array.Empty<string>();
             var parts=new List<string>{"vanilla-analysis-v1",path,VanillaIndex.BuildId(path),VanillaIndex.Fingerprint(store.Root)};
-            foreach(var sheet in sheets){ct.ThrowIfCancellationRequested();using var fs=File.OpenRead(sheet);parts.Add(Path.GetRelativePath(sheetRoot,sheet)+"="+Convert.ToHexString(SHA256.HashData(fs)));}
+            foreach(var sheet in sheets){ct.ThrowIfCancellationRequested();parts.Add(Path.GetRelativePath(sheetRoot,sheet)+"="+Convert.ToHexString(cache.Hash(sheet,ct)));}cache.Complete();
             var hash=Hash(string.Join("\n",parts));var cacheRoot=Path.Combine(store.Root,"vanilla-cache");
-            var report=Cached(mod.Id,hash);
+            var report=memory!=null&&memory.TryGetValue(mod.Id,out var vanillaPrior)&&vanillaPrior.Fingerprint==hash?vanillaPrior:Cached(mod.Id,hash);
             if(report==null||!File.Exists(Path.Combine(cacheRoot,hash,"complete"))||!report.Code.Select(u=>u.Location.Split(':')[0]).Distinct().All(f=>File.Exists(Path.Combine(cacheRoot,f))))return null;
             return report with{Title=mod.Title};
         }
         var root=ModDetails.LocalDirectory(mod,store.Root);if(root==null)return null;
         var files=Files(root,ct).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
-        var fingerprint=FingerprintFiles(root,files,ct);var cached=Cached(mod.Id,fingerprint,mod.SteamManaged);
+        string fingerprint;using(var cache=new FingerprintCache(store.Root,full)){fingerprint=FingerprintFiles(root,files,ct,cache);cache.Complete();}
+        var cached=memory!=null&&memory.TryGetValue(mod.Id,out var prior)&&prior.Fingerprint==fingerprint?prior:Cached(mod.Id,fingerprint,mod.SteamManaged);
         return cached==null?null:cached with{Title=mod.Title};
     }
     public ModAnalysis Analyze(Mod mod,bool force,CancellationToken ct)
     {
         var timer=System.Diagnostics.Stopwatch.StartNew();var root=ModDetails.LocalDirectory(mod,store.Root)??throw new IOException("Local snapshot unavailable.");
         var files=Files(root,ct).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
-        var hash=FingerprintFiles(root,files,ct);Diagnostic?.Invoke($"{mod.Id}: fingerprint {timer.ElapsedMilliseconds} ms; files={files.Length}; bytes={files.Sum(f=>new FileInfo(f).Length)}");timer.Restart();if(!force&&Cached(mod.Id,hash,mod.SteamManaged) is {} cached){Diagnostic?.Invoke($"Cache hit {mod.Id}: {timer.ElapsedMilliseconds} ms");return cached with{Title=mod.Title};}Diagnostic?.Invoke($"Cache miss {mod.Id}: force={force}; lookup {timer.ElapsedMilliseconds} ms");var timings=new Dictionary<string,long>();
+        string hash;using(var cache=new FingerprintCache(store.Root,true)){hash=FingerprintFiles(root,files,ct,cache);cache.Complete();}Diagnostic?.Invoke($"{mod.Id}: fingerprint {timer.ElapsedMilliseconds} ms; files={files.Length}; bytes={files.Sum(f=>new FileInfo(f).Length)}");timer.Restart();if(!force&&Cached(mod.Id,hash,mod.SteamManaged) is {} cached){Diagnostic?.Invoke($"Cache hit {mod.Id}: {timer.ElapsedMilliseconds} ms");return cached with{Title=mod.Title};}Diagnostic?.Invoke($"Cache miss {mod.Id}: force={force}; lookup {timer.ElapsedMilliseconds} ms");var timings=new Dictionary<string,long>();
         var findings=new List<Finding>();var units=new List<CodeUnit>();bool partial=false;
         foreach(var file in files){ct.ThrowIfCancellationRequested();var rel=Path.GetRelativePath(root,file);var ext=Path.GetExtension(file).ToLowerInvariant();var ft=System.Diagnostics.Stopwatch.StartNew();try{
             if(ext==".cs"){if(new FileInfo(file).Length>8_000_000)throw new IOException("Source exceeds 8 MB limit.");ParseSource(File.ReadAllText(file),rel,findings,units,ct);}

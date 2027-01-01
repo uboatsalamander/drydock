@@ -19,6 +19,7 @@ internal static class ModDetails
     internal static void Open(string target) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
     internal static string? LocalDirectory(Mod mod, string root)
     {
+        if(mod.GameLocal)return GameLocalMods.LocalDirectory(mod);
         if(mod.SteamManaged)return SteamRepository.LocalDirectory(mod);
         if (string.IsNullOrWhiteSpace(mod.Folder)) return null;
         var repository = Path.GetFullPath(Path.Combine(root,"workshop"));

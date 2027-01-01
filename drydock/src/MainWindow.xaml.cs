@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b035"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b036"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
         ScanButton.Visibility=page=="Workshop"?Visibility.Visible:Visibility.Collapsed; CurrentColumn.Visibility=PreviousColumn.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed; AnalysisPanel.Visibility=page=="Analysis"?Visibility.Visible:Visibility.Collapsed; if(page=="Analysis"||page=="Settings")Detail.Visibility=Visibility.Collapsed; DatabasePanel.Visibility=page=="Settings"?Visibility.Visible:Visibility.Collapsed;
         RenderRepositorySource();RepositoryOrderColumn.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed;
         WorkshopIgnoreColumn.Visibility=ShowIgnoredCheckBox.Visibility=page=="Workshop"?Visibility.Visible:Visibility.Collapsed;
-        AllButton.Content=page=="Repository"?"Update local mods":"Download / update all";
+        AllButton.Content=page=="Repository"?"Update all":"Download / update all";
         if(overview){Summary.Text="Repository and Workshop status";DiscoveredCount.Text=items.Count.ToString();LocalCount.Text=items.Count(x=>x.Folder.Length>0).ToString();UpdateCount.Text=items.Count(x=>x.Status=="Update available").ToString();FailedCount.Text=items.Count(x=>x.Status=="Failed").ToString();Recent.Text=activity;}
         else if(browse){Summary.Text=page=="Workshop"?"Discover online Workshop items and download selected mods.":SteamMode?"Steam-managed Workshop files (read-only).":"Local snapshots and available updates. Original files remain unchanged."; var query=Search.Text.Trim();
             var dateText=UpdatedSince.Text.Trim(); var sizeText=MaxSize.Text.Trim();
@@ -78,7 +78,7 @@ public partial class MainWindow : Window
             var since=dateOk?new DateTimeOffset(DateTime.SpecifyKind(date,DateTimeKind.Utc)).ToUnixTimeSeconds():0;
             var sorting=Mods.Items.SortDescriptions.ToArray(); var selected=Mods.SelectedItems.Cast<ModRow>().Select(x=>x.Id).ToHashSet();
             renderingMods=true;
-            try{Mods.ItemsSource=items.Where(m=>(page!="Repository"||m.Folder.Length>0)&&(page!="Workshop"||ShowIgnoredCheckBox.IsChecked==true||!ignored.ContainsKey(m.Id))&&(m.Matches(query))&&(!dateOk||m.UpdatedUnix>=since)&&(!sizeOk||m.Size>0&&m.Size/1048576d<=maximum)).Select(m=>new ModRow(m,store.Root,ignored.ContainsKey(m.Id),gameModOrder)).ToList();
+            try{Mods.ItemsSource=items.Where(m=>(page!="Repository"||m.Folder.Length>0)&&(page!="Workshop"||!m.GameLocal)&&(page!="Workshop"||ShowIgnoredCheckBox.IsChecked==true||!ignored.ContainsKey(m.Id))&&(m.Matches(query))&&(!dateOk||m.UpdatedUnix>=since)&&(!sizeOk||m.Size>0&&m.Size/1048576d<=maximum)).Select(m=>new ModRow(m,store.Root,ignored.ContainsKey(m.Id),gameModOrder)).ToList();
             foreach(var sort in sorting)Mods.Items.SortDescriptions.Add(sort);
             foreach(var column in Mods.Columns){var match=sorting.Where(x=>x.PropertyName==column.SortMemberPath).ToArray();column.SortDirection=match.Length>0?match[0].Direction:null;}
             foreach(ModRow row in Mods.Items)if(selected.Contains(row.Id))Mods.SelectedItems.Add(row);}
@@ -86,7 +86,7 @@ public partial class MainWindow : Window
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
         else if(page=="Settings"){Summary.Text="Game index and database maintenance";if(active==null){LoadDatabaseStats();LoadVanilla();LoadSteam();LoadGameData();}}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b035."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b036."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
     }
     private void WorkshopSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -109,7 +109,7 @@ public partial class MainWindow : Window
     private async Task Run(Func<CancellationToken,Task> job, bool analysisOperation=false)
     {
         if(active!=null||store==null)return; if(!analysisOperation)ResetRepositoryAnalysis(); active=new(); SetBusy(true);
-        try{await job(active.Token);if(!analysisOperation){Reload();await RestoreRepositoryCache(active.Token);}Status.Text=activity;}
+        try{await job(active.Token);if(!analysisOperation){Reload();await RestoreRepositoryCache(active.Token,true);}Status.Text=activity;}
         catch(OperationCanceledException){Status.Text=activity="Operation cancelled. Completed items are saved.";}
         catch(Exception ex){Status.Text=activity="Operation could not be completed. See Logs for details.";store.Log(ex.ToString());}
         finally{active.Dispose();active=null;SetBusy(false);Reload();}
@@ -133,7 +133,7 @@ public partial class MainWindow : Window
     private async Task DownloadMods(Mod[] mods,bool force=false)
     {
         if(active!=null||store==null||SteamMode||mods.Any(m=>m.SteamManaged))return;
-        mods=mods.DistinctBy(m=>m.Id).ToArray();
+        mods=mods.Where(m=>!m.GameLocal).DistinctBy(m=>m.Id).ToArray();
         int ignoredCount=mods.Count(m=>ignored.ContainsKey(m.Id));
         mods=mods.Where(m=>!ignored.ContainsKey(m.Id)).ToArray();
         int skipped=force?0:mods.Count(IsCurrent);
@@ -221,7 +221,7 @@ public partial class MainWindow : Window
     }
     private async Task DeleteLocal(Mod mod)
     {
-        if(active!=null||store==null||SteamMode||mod.SteamManaged)return;
+        if(active!=null||store==null||SteamMode||mod.SteamManaged||mod.GameLocal)return;
         if(!ShowDialog($"Delete current and previous local versions of {mod.Title}?\nConfiguration will be kept.",true))return;
         await Run(async ct=>{
             await Task.Run(()=>store.DeleteLocalSnapshots(mod,ct),ct);
@@ -241,14 +241,14 @@ public partial class MainWindow : Window
         store.Log($"[Menu] {page}: {mod.Id} opened.");
         var menu=new ContextMenu{Style=(Style)FindResource("RowContextMenuStyle"),Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(38,59,73)),Foreground=System.Windows.Media.Brushes.White};
         void Add(string label,string icon,Func<Task> action,bool enabled=true){var item=new MenuItem{Header=label,ToolTip=label switch {"Show detailed info"=>"Display detailed Workshop metadata for this mod.","Open workshop page"=>"Open the Steam Workshop listing in your browser.","Open local directory"=>"Open the downloaded mod directory in Explorer.","Download / update"=>"Download this mod or update its local copy.","Force download"=>"Download this mod again even if its local copy is current.","Delete local data"=>"Remove the local downloaded data for this mod.",_=>label},Icon=MenuIcon(icon),Style=(Style)FindResource("RowMenuItemStyle"),IsEnabled=enabled};item.Click+=async (_,_)=>{try{store.Log($"[Menu] {mod.Id}: {label} clicked.");await action();}catch(Exception ex){store.Log($"[Menu] {mod.Id}: {label} failed: {ex}");ShowDialog(ex.Message,false);}};menu.Items.Add(item);}
-        Add("Show detailed info","M 8,1 A 7,7 0 1 1 8,15 A 7,7 0 1 1 8,1 M 8,7 L 8,12 M 8,4 L 8,4.5",async ()=>await ModDetails.ShowAsync(this,mod.Mod,store));
-        Add("Open workshop page","M 7,2 L 2,2 2,14 14,14 14,9 M 9,1 L 15,1 15,7 M 15,1 L 7,9",()=>{ModDetails.Open(ModDetails.Url(mod.Mod));return Task.CompletedTask;});
+        if(!mod.Mod.GameLocal)Add("Show detailed info","M 8,1 A 7,7 0 1 1 8,15 A 7,7 0 1 1 8,1 M 8,7 L 8,12 M 8,4 L 8,4.5",async ()=>await ModDetails.ShowAsync(this,mod.Mod,store));
+        if(!mod.Mod.GameLocal)Add("Open workshop page","M 7,2 L 2,2 2,14 14,14 14,9 M 9,1 L 15,1 15,7 M 15,1 L 7,9",()=>{ModDetails.Open(ModDetails.Url(mod.Mod));return Task.CompletedTask;});
         string? local=null;try{local=ModDetails.LocalDirectory(mod.Mod,store.Root);}catch(Exception ex){store.Log(ex.Message);}
         Add("Open local directory","M 1,13 L 1,3 6,3 8,5 15,5 15,13 Z",()=>{ModDetails.Open(local!);return Task.CompletedTask;},local!=null);
-        Add("Download / update","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod}),active==null&&!SteamMode&&!ignored.ContainsKey(mod.Id));
-        Add("Force download","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod},force:true),active==null&&!SteamMode&&!ignored.ContainsKey(mod.Id));
+        Add("Download / update","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod}),active==null&&!SteamMode&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
+        Add("Force download","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod},force:true),active==null&&!SteamMode&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
         if(!repositoryPage)Add(ignored.ContainsKey(mod.Id)?"Unignore":"Ignore","M 1,8 Q 8,-2 15,8 Q 8,18 1,8 M 6,8 A 2,2 0 1 0 10,8 A 2,2 0 1 0 6,8 M 2,2 L 14,14",()=>{SetIgnored(mod,!ignored.ContainsKey(mod.Id));return Task.CompletedTask;});
-        if(repositoryPage)Add("Delete local data","M 2,4 L 14,4 M 5,4 L 5,2 11,2 11,4 M 4,4 L 5,15 11,15 12,4 M 7,7 L 7,12 M 9,7 L 9,12",async ()=>await DeleteLocal(mod.Mod),active==null&&!SteamMode&&local!=null);
+        if(repositoryPage)Add("Delete local data","M 2,4 L 14,4 M 5,4 L 5,2 11,2 11,4 M 4,4 L 5,15 11,15 12,4 M 7,7 L 7,12 M 9,7 L 9,12",async ()=>await DeleteLocal(mod.Mod),active==null&&!SteamMode&&!mod.Mod.GameLocal&&local!=null);
         menu.PlacementTarget=row;menu.IsOpen=true;e.Handled=true;
     }
 }

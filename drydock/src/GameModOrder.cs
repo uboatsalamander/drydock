@@ -16,6 +16,10 @@ internal sealed class GameModOrder
     internal static string Resolve(Settings settings)
     {
         if(!string.IsNullOrWhiteSpace(settings.GameDataPath))return Path.GetFullPath(settings.GameDataPath);
+        return Detect();
+    }
+    internal static string Detect()
+    {
         // Prefer normal game configuration. A custom Flotilla folder is used only
         // when there is no normal modlist and the custom location is unambiguous.
         if(File.Exists(Path.Combine(DefaultRoot,"modlist.txt")))return DefaultRoot;
@@ -40,7 +44,7 @@ internal sealed class GameModOrder
         {
             root=Resolve(store.Settings);var file=Path.Combine(root,"modlist.txt");
             if(!File.Exists(file))return new(){Root=root,Status="modlist.txt not found. Order is unknown."};
-            var result=new GameModOrder{Root=root,Known=true,Status="Configured order: "+file};
+            var result=new GameModOrder{Root=root,Known=true,Status="Mod list available."};
             int index=0;
             foreach(var raw in File.ReadLines(file))
             {
@@ -80,6 +84,7 @@ internal sealed class GameModOrder
     internal int? Rank(Mod mod)
     {
         if(!Known||mod.Id==VanillaIndex.Id)return null;
+        if(mod.GameLocal)return ranks.TryGetValue(mod.Id[GameLocalMods.Prefix.Length..],out var local)?local:null;
         if(mod.SteamManaged)return ranks.TryGetValue("steam:"+mod.Id,out var steam)?steam:null;
         var matches=new List<int>();
         if(ranks.TryGetValue("steam:"+mod.Id,out var s))matches.Add(s);

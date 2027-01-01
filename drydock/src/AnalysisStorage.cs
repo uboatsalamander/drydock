@@ -29,13 +29,15 @@ internal static class AnalysisStorage
     internal static byte[] Encode(ModAnalysis report){using var buffer=new MemoryStream();using(var stream=new BrotliStream(buffer,CompressionLevel.Optimal,true))JsonSerializer.Serialize(stream,report,Compact);return buffer.ToArray();}
     internal static ModAnalysis? Decode(object? payload){if(payload is string json)return JsonSerializer.Deserialize<ModAnalysis>(json,Compact);if(payload is byte[] bytes){using var buffer=new MemoryStream(bytes,false);using var stream=new BrotliStream(buffer,CompressionMode.Decompress);return JsonSerializer.Deserialize<ModAnalysis>(stream,Compact);}return null;}
     private static SqliteConnection Open(Store store){var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(store.Root,"database.sqlite"),DefaultTimeout=10,Pooling=false}.ToString());db.Open();return db;}
-    private static string Scope(Store store)=>store.Settings.UseSteamWorkshop?"steam":"drydock";
+    internal static string Scope(Store store)=>(store.Settings.UseSteamWorkshop?"steam":"drydock")+(store.Settings.IncludeLocalMods?"+local":"");
     internal static void SaveComparison(Store store,IReadOnlyList<ModAnalysis> reports,string? selected,Dictionary<string,List<SimilarityHit>> hits)
     {
         var snapshot=new SavedComparison(reports.ToDictionary(r=>r.Id,r=>r.Fingerprint),selected,hits);
         using var buffer=new MemoryStream();using(var stream=new BrotliStream(buffer,CompressionLevel.Optimal,true))JsonSerializer.Serialize(stream,snapshot,Compact);
         using var db=Open(store);using var cmd=db.CreateCommand();cmd.CommandText="INSERT INTO comparison_cache(scope,revision,payload) VALUES($scope,$rev,$payload) ON CONFLICT(scope) DO UPDATE SET revision=$rev,payload=$payload";cmd.Parameters.AddWithValue("$scope",Scope(store));cmd.Parameters.AddWithValue("$rev",AnalysisEngine.Revision);cmd.Parameters.Add("$payload",SqliteType.Blob).Value=buffer.ToArray();cmd.ExecuteNonQuery();
     }
+    internal static bool ValidComparison(SavedComparison? saved,IReadOnlyDictionary<string,ModAnalysis> reports)
+        => !(saved==null||saved.Fingerprints==null||saved.Hits==null||saved.Fingerprints.Count<2||saved.Fingerprints.Any(p=>!reports.TryGetValue(p.Key,out var r)||r.Fingerprint!=p.Value)||!saved.Fingerprints.Keys.ToHashSet().SetEquals(saved.Hits.Keys)||saved.SelectedId!=null&&!saved.Hits.ContainsKey(saved.SelectedId)||saved.Hits.Values.Any(h=>h==null||h.Any(v=>!saved.Hits.ContainsKey(v.OtherId))));
     internal static SavedComparison? RestoreComparison(Store store,IReadOnlyDictionary<string,ModAnalysis> reports)
     {
         using var db=Open(store);using var cmd=db.CreateCommand();cmd.CommandText="SELECT payload FROM comparison_cache WHERE scope=$scope AND revision=$rev";cmd.Parameters.AddWithValue("$scope",Scope(store));cmd.Parameters.AddWithValue("$rev",AnalysisEngine.Revision);
@@ -46,7 +48,7 @@ internal static class AnalysisStorage
             var saved=JsonSerializer.Deserialize<SavedComparison>(stream,Compact);
             // Similarity depends on the entire compared corpus, including the
             // frequency of code shingles. Never restore only individual pairs.
-            if(saved==null||saved.Fingerprints==null||saved.Hits==null||saved.Fingerprints.Count<2||saved.Fingerprints.Any(p=>!reports.TryGetValue(p.Key,out var r)||r.Fingerprint!=p.Value)||!saved.Fingerprints.Keys.ToHashSet().SetEquals(saved.Hits.Keys)||saved.SelectedId!=null&&!saved.Hits.ContainsKey(saved.SelectedId)||saved.Hits.Values.Any(h=>h==null||h.Any(v=>!saved.Hits.ContainsKey(v.OtherId))))return null;
+            if(!ValidComparison(saved,reports))return null;
             return saved;
         }catch(Exception ex) when(ex is IOException or JsonException or InvalidDataException or FormatException){store.Log("[Comparison cache] "+ex.Message);return null;}
     }
@@ -57,7 +59,7 @@ internal static class AnalysisStorage
         using var db=Open(store);var path=Path.Combine(store.Root,"database.sqlite");var before=new FileInfo(path).Length;
         ct.ThrowIfCancellationRequested();
         // Only discard reports for incompatible analyzer versions or mods known to have no local snapshot.
-        using(var prune=db.CreateCommand()){prune.CommandText="DELETE FROM static_analysis WHERE revision<>$rev OR (id<>'vanilla:uboat' AND NOT EXISTS (SELECT 1 FROM mods WHERE mods.id=static_analysis.id AND folder<>''))";prune.Parameters.AddWithValue("$rev",AnalysisEngine.Revision);store.Log($"[Database] Removed {prune.ExecuteNonQuery()} obsolete analysis reports");prune.CommandText="DELETE FROM steam_static_analysis WHERE revision<>$rev; DELETE FROM comparison_cache WHERE revision<>$rev;";prune.ExecuteNonQuery();}
+        using(var prune=db.CreateCommand()){prune.CommandText="DELETE FROM static_analysis WHERE revision<>$rev OR (id<>'vanilla:uboat' AND id NOT LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM mods WHERE mods.id=static_analysis.id AND folder<>''))";prune.Parameters.AddWithValue("$rev",AnalysisEngine.Revision);store.Log($"[Database] Removed {prune.ExecuteNonQuery()} obsolete analysis reports");prune.CommandText="DELETE FROM steam_static_analysis WHERE revision<>$rev; DELETE FROM comparison_cache WHERE revision<>$rev;";prune.ExecuteNonQuery();}
         var ids=new List<string>();using(var query=db.CreateCommand()){query.CommandText="SELECT id FROM static_analysis WHERE typeof(payload)='text' ORDER BY id";using var reader=query.ExecuteReader();while(reader.Read())ids.Add(reader.GetString(0));}
         long oldBytes=0,newBytes=0;int i=0,failed=0;
         foreach(var id in ids){ct.ThrowIfCancellationRequested();progress.Report($"Compressing analysis {++i}/{ids.Count}");try{

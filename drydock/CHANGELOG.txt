@@ -38,3 +38,11 @@ v0.1 b034 (Windows build verification pending)
 - Replaced Show focused only with Show all; added Exclude Vanilla for the all-mods overlap map.
 - Restore fingerprint-validated analysis from SQLite and persist similarity comparisons separately for each repository location.
 - Existing analysis reports are reusable; comparisons from earlier builds must be recomputed once.
+
+ v0.1 b036 (Windows verification pending)
+- Added optional read-only UBOAT Local mods alongside either repository location, with separate identities and load order.
+- Simplified repository controls; Update selected / Update all; Refresh last. Hide update buttons in Steam mode.
+- Renamed Load order columns and moved Focused count before Show all.
+- Display and persist detected UBOAT user data folder.
+- Persist file hashes keyed by path, size, last-write and creation timestamps. Reuse decoded reports and comparisons in memory; share Vanilla report. Full validation on Refresh and explicit analysis/comparison.
+- Online metadata refresh before updates is not included.
