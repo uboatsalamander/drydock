@@ -8,7 +8,7 @@ using System.Windows.Controls;
 namespace DryDock;
 public partial class MainWindow
 {
-    private sealed record AnalysisRow(Mod Mod,string Status,bool Focused){public string Title=>Mod.Title;public string Author=>Mod.Author;}
+    private sealed record AnalysisRow(Mod Mod,string Status,bool Focused,GameModOrder Order){public string OrderText=>Order.Display(Mod);public int OrderRank=>Order.SortRank(Mod);public string Title=>Mod.Title;public string Author=>Mod.Author;}
     private HashSet<string> focusedIds=new();
     private Mod[] AnalysisLocalMods(){
         IEnumerable<Mod> mods=items.Where(m=>m.Folder.Length>0);
@@ -27,6 +27,7 @@ public partial class MainWindow
     private void AuthorFilterChanged(object sender,RoutedEventArgs e){if(store==null)return;store.Settings.ExcludeSameAuthor=ExcludeSameAuthor.IsChecked==true;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);overlapWindow?.Close();ShowAnalysis();}
     private bool SameAuthor(string a,string b){var x=items.FirstOrDefault(m=>m.Id==a)?.AuthorId;return !string.IsNullOrWhiteSpace(x)&&x!="0"&&x==items.FirstOrDefault(m=>m.Id==b)?.AuthorId;}
     private readonly Dictionary<string,ModAnalysis> verifiedAnalysis=new();
+    private readonly HashSet<string> cachedComparisonIds=new();
     private readonly Dictionary<string,List<SimilarityHit>> similarityByMod=new();
     private string? comparisonFocusId;
     private OverlapMapWindow? overlapWindow;
@@ -36,7 +37,7 @@ public partial class MainWindow
     private bool renderingAnalysis;
     private static string SnapshotVersion(Mod mod,string root,string snapshot)
     {
-        try{var current=ModDetails.LocalDirectory(mod,root);if(current==null)return "—";var path=Path.Combine(Path.GetDirectoryName(current)!,snapshot);if(!Directory.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return "—";var manifest=Path.Combine(path,"manifest.json");if(!File.Exists(manifest)||(File.GetAttributes(manifest)&FileAttributes.ReparsePoint)!=0||new FileInfo(manifest).Length>2_000_000)return "Unknown";using var doc=JsonDocument.Parse(File.ReadAllText(manifest));return doc.RootElement.EnumerateObject().FirstOrDefault(p=>p.Name.Equals("version",StringComparison.OrdinalIgnoreCase)).Value.ToString() is {Length:>0} version?version:"Unknown";}catch{return "Unknown";}
+        try{var current=ModDetails.LocalDirectory(mod,root);if(current==null)return "—";if(mod.SteamManaged&&snapshot!="current")return "—";var path=mod.SteamManaged?current:Path.Combine(Path.GetDirectoryName(current)!,snapshot);if(!Directory.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return "—";var manifest=Path.Combine(path,"manifest.json");if(!File.Exists(manifest)||(File.GetAttributes(manifest)&FileAttributes.ReparsePoint)!=0||new FileInfo(manifest).Length>2_000_000)return "Unknown";using var doc=JsonDocument.Parse(File.ReadAllText(manifest));return doc.RootElement.EnumerateObject().FirstOrDefault(p=>p.Name.Equals("version",StringComparison.OrdinalIgnoreCase)).Value.ToString() is {Length:>0} version?version:"Unknown";}catch{return "Unknown";}
     }
     private void RenderAnalysis()
     {
@@ -47,8 +48,9 @@ public partial class MainWindow
             var selected=AnalysisMods.SelectedItems.Cast<AnalysisRow>().Select(x=>x.Mod.Id).ToHashSet();var query=AnalysisSearch.Text.Trim();var local=AnalysisLocalMods();
             // Never retain verified results after a snapshot has changed via repository operations.
             foreach(var key in verifiedAnalysis.Keys.Where(id=>!local.Any(m=>m.Id==id)).ToArray())verifiedAnalysis.Remove(key);
+            if(cachedComparisonIds.Any(id=>!verifiedAnalysis.ContainsKey(id))){similarityByMod.Clear();cachedComparisonIds.Clear();comparisonFocusId=null;}
             var sorting=AnalysisMods.Items.SortDescriptions.ToArray();
-            AnalysisMods.ItemsSource=local.Where(m=>m.Matches(query)&&(FocusedOnly.IsChecked!=true||focusedIds.Contains(m.Id))).Select(m=>new AnalysisRow(m,verifiedAnalysis.TryGetValue(m.Id,out var a)?a.Partial?"Partial":"Analyzed":"Pending",focusedIds.Contains(m.Id))).ToArray();
+            AnalysisMods.ItemsSource=local.Where(m=>m.Matches(query)&&(ShowAllMods.IsChecked==true||focusedIds.Contains(m.Id))).Select(m=>new AnalysisRow(m,verifiedAnalysis.TryGetValue(m.Id,out var a)?a.Partial?(cachedComparisonIds.Contains(m.Id)?"Partial / compared":"Partial"):(cachedComparisonIds.Contains(m.Id)?"Compared":"Analyzed"):"Pending",focusedIds.Contains(m.Id),gameModOrder)).ToArray();
             foreach(var sort in sorting)AnalysisMods.Items.SortDescriptions.Add(sort);
             foreach(var col in AnalysisMods.Columns){var sort=sorting.Where(x=>x.PropertyName==col.SortMemberPath).ToArray();col.SortDirection=sort.Length>0?sort[0].Direction:null;}
             FocusCount.Text=$"Focused: {FocusedMods().Length}";
@@ -142,7 +144,7 @@ public partial class MainWindow
     {
         if(active!=null||!verifiedAnalysis.ContainsKey(id))return;
         if(category=="Similarity"&&store!=null){ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor;ConfidenceFilter.Value=Math.Clamp(store.Settings.MapConfidence,1,4);}
-        Navigation.SelectedIndex=3;FocusedOnly.IsChecked=false;AnalysisSearch.Text="";RenderAnalysis();FindingSearch.Text="";
+        Navigation.SelectedIndex=3;ShowAllMods.IsChecked=true;AnalysisSearch.Text="";RenderAnalysis();FindingSearch.Text="";
         var row=AnalysisMods.Items.Cast<AnalysisRow>().FirstOrDefault(r=>r.Mod.Id==id);if(row==null)return;
         renderingAnalysis=true;try{AnalysisMods.SelectedItems.Clear();AnalysisMods.SelectedItem=row;AnalysisMods.ScrollIntoView(row);}finally{renderingAnalysis=false;}
         analysisTab=category=="Harmony"&&other!=null?"Conflicts":category;
@@ -151,25 +153,62 @@ public partial class MainWindow
         ShowAnalysis();if(FindingsGrid.Items.Count>0){FindingsGrid.SelectedIndex=0;FindingsGrid.ScrollIntoView(FindingsGrid.SelectedItem);}Activate();
     }
     private Mod[] AnalysisSelectionMods()=>AnalysisMods.SelectedItems.Cast<AnalysisRow>().Select(x=>x.Mod).ToArray();
+    private async Task RestoreRepositoryCache(CancellationToken ct)
+    {
+        if(store==null)return;
+        var repository=store;var local=AnalysisLocalMods();var progress=new Progress<string>(message=>{if(active!=null)Status.Text=message;});
+        var restored=await Task.Run(()=>{
+            var engine=new AnalysisEngine(repository);var reports=new Dictionary<string,ModAnalysis>();int i=0;
+            foreach(var mod in local)
+            {
+                ct.ThrowIfCancellationRequested();((IProgress<string>)progress).Report($"Validating saved analysis {++i}/{local.Length}: {mod.Title}");
+                try{if(engine.RestoreCached(mod,ct) is {} report)reports[mod.Id]=report;}
+                catch(Exception ex) when(ex is not OperationCanceledException){repository.Log("[Cache] "+mod.Id+": "+ex.Message);}
+            }
+            ct.ThrowIfCancellationRequested();var comparison=AnalysisStorage.RestoreComparison(repository,reports);
+            return (Reports:reports,Comparison:comparison);
+        },ct);
+        ct.ThrowIfCancellationRequested();
+        verifiedAnalysis.Clear();foreach(var pair in restored.Reports)verifiedAnalysis[pair.Key]=pair.Value;
+        similarityByMod.Clear();cachedComparisonIds.Clear();comparisonFocusId=null;
+        if(restored.Comparison is {} saved)
+        {
+            foreach(var pair in saved.Hits)similarityByMod[pair.Key]=pair.Value;
+            cachedComparisonIds.UnionWith(saved.Fingerprints.Keys);comparisonFocusId=saved.SelectedId;
+        }
+        repository.Log($"[Cache] Restored {verifiedAnalysis.Count}/{local.Length} analyses; compared mods={cachedComparisonIds.Count}");
+    }
+    private async Task RestoreCurrentRepository()
+    {
+        if(store==null||active!=null)return;
+        await Run(async ct=>{
+            await RestoreRepositoryCache(ct);
+            activity=$"Restored {verifiedAnalysis.Count} saved analyses; {cachedComparisonIds.Count} compared mods.";
+        },analysisOperation:true);
+    }
     private async void AnalyzeAll(object sender,RoutedEventArgs e)=>await AnalyzeMods(AnalysisLocalMods(),false,false);
     private async void CompareAllCode(object sender,RoutedEventArgs e)=>await AnalyzeMods(AnalysisLocalMods(),false,true);
     private async Task AnalyzeMods(Mod[] mods,bool force,bool compare,string? selectedId=null)
     {
-        if(store==null||mods.Length==0||active!=null)return;overlapWindow?.Close();ClearProbe();var repository=store;similarityByMod.Clear();comparisonFocusId=null;foreach(var mod in mods)verifiedAnalysis.Remove(mod.Id);IProgress<string> progress=new Progress<string>(s=>{if(active!=null)Status.Text=s;});
+        if(store==null||mods.Length==0||active!=null)return;overlapWindow?.Close();ClearProbe();var repository=store;similarityByMod.Clear();cachedComparisonIds.Clear();comparisonFocusId=null;foreach(var mod in mods)verifiedAnalysis.Remove(mod.Id);IProgress<string> progress=new Progress<string>(s=>{if(active!=null)Status.Text=s;});
         await Run(async ct=>{
             using var log=new OperationDiagnostics(repository,"analysis",$"mods={mods.Length}; force={force}; comparison preparation={compare}");
             var reports=await Task.Run(()=>{var engine=new AnalysisEngine(repository){Diagnostic=log.Write};var list=new List<ModAnalysis>();int i=0;foreach(var mod in mods){ct.ThrowIfCancellationRequested();progress.Report($"Analyzing {++i}/{mods.Length}: {mod.Title}");try{var watch=System.Diagnostics.Stopwatch.StartNew();var report=mod.Id==VanillaIndex.Id?engine.AnalyzeVanilla(mod,force,progress,ct):engine.Analyze(mod,force,ct);list.Add(report);log.Write($"Mod {mod.Id} {mod.Title}; author={mod.Author}; elapsed={watch.ElapsedMilliseconds} ms; partial={report.Partial}; blocks={report.Code.Count}; tokens={report.Code.Sum(x=>(long)x.TokenCount)}; "+string.Join(", ",report.Findings.GroupBy(f=>f.Category).Select(g=>$"{g.Key}={g.Count()}")));foreach(var group in report.Findings.Where(f=>f.Category is "Harmony" or "Fields" or "Parameters" or "Data Sheets").GroupBy(f=>f.Category))foreach(var f in group.DistinctBy(f=>f.Location).Take(10)){log.Write($"Sample {group.Key}: {f.Name} {f.Location} {f.Detail}"+SourcePreview(mod,f.Location,f.EndLine>0?f.EndLine:DiagnosticEnd(f.Location,group.Key=="Harmony"?8:1)));}log.Sample();}catch(Exception ex) when(ex is not OperationCanceledException){repository.Log($"[Analysis] {mod.Id}: {ex}");log.Write(ex.ToString());}}return list;},ct);
             log.Write($"Analysis complete: {reports.Count}/{mods.Length}");log.Complete();foreach(var mod in mods)verifiedAnalysis.Remove(mod.Id);foreach(var report in reports)verifiedAnalysis[report.Id]=report;
-            similarityByMod.Clear();comparisonFocusId=null;
+            similarityByMod.Clear();cachedComparisonIds.Clear();comparisonFocusId=null;
             if(compare){
                 using var comparisonLog=new OperationDiagnostics(repository,"comparison",$"mods={reports.Count}; selected={selectedId??"all"}; blocks={reports.Sum(r=>r.Code.Count)}");
                 var comparisons=await Task.Run(()=>{var result=AnalysisEngine.ComparePairs(reports,selectedId,progress,ct,comparisonLog.Write);var lookup=mods.ToDictionary(m=>m.Id);var loggedBlocks=new HashSet<(string,string,int)>();string LogBlock(string id,string location,int end)=>loggedBlocks.Add((id,location,end))?SourcePreview(lookup[id],location,end):"\n[Source already logged for this mod and range]";long same=0,unknown=0;comparisonLog.Write($"Exclude same author UI={repository.Settings.ExcludeSameAuthor}; unknown author IDs={mods.Count(m=>string.IsNullOrWhiteSpace(m.AuthorId)||m.AuthorId=="0")}");foreach(var pair in result)foreach(var hit in pair.Value.Where(h=>string.CompareOrdinal(pair.Key,h.OtherId)<0)){ct.ThrowIfCancellationRequested();var a=lookup[pair.Key];var b=lookup[hit.OtherId];bool known=!string.IsNullOrWhiteSpace(a.AuthorId)&&a.AuthorId!="0"&&!string.IsNullOrWhiteSpace(b.AuthorId)&&b.AuthorId!="0";if(!known)unknown++;else if(a.AuthorId==b.AuthorId)same++;comparisonLog.Write($"Authors: {a.Author} ({a.AuthorId}) / {b.Author} ({b.AuthorId}); same={known&&a.AuthorId==b.AuthorId}");comparisonLog.Write($"Finding {lookup[pair.Key].Title} ({pair.Key}) / {hit.OtherMod} ({hit.OtherId})\n{hit.Kind}; confidence={SimilarityConfidence.Label(hit.Confidence)}\n{hit.Score}\n{hit.Block} {hit.Location}"+LogBlock(pair.Key,hit.Location,hit.EndLine)+$"\n{hit.OtherBlock} {hit.OtherLocation}"+LogBlock(hit.OtherId,hit.OtherLocation,hit.OtherEndLine));}comparisonLog.Write($"Same-author findings={same}; unknown-author findings={unknown}; unique source blocks={loggedBlocks.Count}");comparisonLog.Write("Confidence counts: "+string.Join(", ",result.Values.SelectMany(x=>x).GroupBy(x=>x.Confidence).Select(g=>$"{SimilarityConfidence.Label(g.Key)}={g.LongCount()/2}")));comparisonLog.Complete();return result;},ct);
-                foreach(var pair in comparisons)similarityByMod[pair.Key]=pair.Value;comparisonFocusId=selectedId;
+                ct.ThrowIfCancellationRequested();await Task.Run(()=>AnalysisStorage.SaveComparison(repository,reports,selectedId,comparisons),ct);
+                foreach(var pair in comparisons)similarityByMod[pair.Key]=pair.Value;cachedComparisonIds.UnionWith(comparisons.Keys);comparisonFocusId=selectedId;
                 analysisTab="Similarity";
                 long count=similarityByMod.Values.Sum(x=>(long)x.Count)/2;
                 activity=$"Code comparison completed: {count} matched block pairs. {reports.Count}/{mods.Length} mods analyzed.";
                 repository.Log("[Similarity] "+activity);repository.Log("[Similarity] Confidence: "+string.Join(", ",similarityByMod.Values.SelectMany(x=>x).GroupBy(x=>x.Confidence).OrderByDescending(x=>x.Key).Select(x=>$"{SimilarityConfidence.Label(x.Key)}={x.LongCount()/2}")));
-            }else{activity=$"Analysis completed: {reports.Count}/{mods.Length} mods analyzed ({reports.Count(x=>x.Partial)} partial).";}
+            }else{
+                var saved=await Task.Run(()=>AnalysisStorage.RestoreComparison(repository,verifiedAnalysis),ct);
+                if(saved!=null){foreach(var pair in saved.Hits)similarityByMod[pair.Key]=pair.Value;cachedComparisonIds.UnionWith(saved.Fingerprints.Keys);comparisonFocusId=saved.SelectedId;}
+                activity=$"Analysis completed: {reports.Count}/{mods.Length} mods analyzed ({reports.Count(x=>x.Partial)} partial).";}
         }, analysisOperation:true);
     }
 }

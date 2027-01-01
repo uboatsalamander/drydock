@@ -57,6 +57,14 @@ For source-only updates omit `-build`. To build without updating use `.\build.ps
 
 Discover UBOAT Workshop mods, select the mods of interest and download them using SteamCMD. Analyze the downloaded mods and use the comparison and overlap views to investigate shared targets, similar code and data changes. Use the ignore list and focused selection to narrow the results. Configure the local game installation in Settings to include UBOAT Vanilla in Analysis. The Analysis toolbar operates on focused or all local entries.
 
+## Repository location and load order
+
+Choose **DryDock** or **Steam Workshop** in Repository. Configure the Steam installation path in Settings or use Auto-detect Steam. Additional Steam libraries are discovered automatically. Steam-managed files are read-only; Steam handles downloads and updates. Refresh rescans the selected location.
+
+The Order column in Repository and Analysis shows the configured position in UBOAT's modlist.txt, which is also used by Flotilla. Disabled means absent from a readable modlist; Unknown means the configuration is unavailable. Sort ascending to place enabled mods first. A custom UBOAT user data path can be configured in Settings. DryDock does not modify the game's modlist, launcher configuration or Flotilla profiles. Configured order is not proof of actual runtime execution order.
+
+Show all in Analysis toggles between all local mods and focused mods. Exclude Vanilla in the all-mods overlap map hides the vanilla node and its edges. Saved analysis reports are validated against the current files when restored; similarity comparisons are persisted per repository and validated against the complete compared corpus. Validation may take time for large repositories. Earlier comparisons must be calculated once again.
+
 ## Data storage
 
 The application root contains the executable and portable application data. Keep settings, SQLite databases, the ignore list and map_layout.json when moving an installation. The local vanilla-cache folder contains reconstructed game source for source previews and is never part of the public repository. The runtime folders are:

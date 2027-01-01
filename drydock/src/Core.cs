@@ -12,13 +12,13 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
 namespace DryDock;
-public sealed record Mod(string Id, string Title, long UpdatedUnix, long Size, string Status, string Folder = "", long InstalledUnix = 0, string Author = "", string AuthorId = "")
+public sealed record Mod(string Id, string Title, long UpdatedUnix, long Size, string Status, string Folder = "", long InstalledUnix = 0, string Author = "", string AuthorId = "", bool SteamManaged = false)
 {
     public bool Matches(string query)=>Title.Contains(query,StringComparison.OrdinalIgnoreCase)||Author.Contains(query,StringComparison.OrdinalIgnoreCase)||Id.Contains(query,StringComparison.OrdinalIgnoreCase)||AuthorId.Contains(query,StringComparison.OrdinalIgnoreCase);
     public string Updated => UpdatedUnix > 0 ? DateTimeOffset.FromUnixTimeSeconds(UpdatedUnix).UtcDateTime.ToString("yyyy-MM-dd HH:mm") : "Unknown";
     public string SizeMiB => Size > 0 ? (Size / 1048576d).ToString("F1") : "Unknown";
 }
-public sealed class Settings { public bool ExcludeSameAuthor { get; set; } public bool CompareMaximized { get; set; } public double? CompareLeft { get; set; } public double? CompareTop { get; set; } public int SimilarityMinimum { get; set; } = 2; public int MapConfidence { get; set; } = 2; public int MapMinimum { get; set; } = 1; public string[] MapCategories { get; set; } = ["Harmony"]; public bool MapFocused { get; set; } public bool MapSharedOnly { get; set; } = true; public double CompareWidth { get; set; } = 1250; public double CompareHeight { get; set; } = 740; public double CompareFraction { get; set; } = .5; public WindowLayout? Layout { get; set; } [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string,JsonElement>? Extra { get; set; }  public string GamePath { get; set; } = ""; public string LocalModsPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "Deep Water Studio", "UBOAT", "Mods"); }
+public sealed class Settings { public string SteamPath { get; set; } = ""; public bool UseSteamWorkshop { get; set; } public bool MapExcludeVanilla { get; set; } public string GameDataPath { get; set; } = "";  public bool ExcludeSameAuthor { get; set; } public bool CompareMaximized { get; set; } public double? CompareLeft { get; set; } public double? CompareTop { get; set; } public int SimilarityMinimum { get; set; } = 2; public int MapConfidence { get; set; } = 2; public int MapMinimum { get; set; } = 1; public string[] MapCategories { get; set; } = ["Harmony"]; public bool MapFocused { get; set; } public bool MapSharedOnly { get; set; } = true; public double CompareWidth { get; set; } = 1250; public double CompareHeight { get; set; } = 740; public double CompareFraction { get; set; } = .5; public WindowLayout? Layout { get; set; } [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string,JsonElement>? Extra { get; set; }  public string GamePath { get; set; } = ""; public string LocalModsPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "Deep Water Studio", "UBOAT", "Mods"); }
 public sealed record ColumnLayout(double Value, string Unit);
 public sealed class WindowLayout { public double Width { get; set; } public double Height { get; set; } public bool Maximized { get; set; } public double AnalysisListWidth { get; set; } = 390; public double AnalysisDetailFraction { get; set; } = 0.25; public Dictionary<string,ColumnLayout> Columns { get; set; } = new(); }
 public sealed class Store
@@ -42,7 +42,7 @@ public sealed class Store
         cmd.CommandText = "CREATE TABLE IF NOT EXISTS mods (id TEXT PRIMARY KEY,title TEXT NOT NULL,updated INTEGER NOT NULL,size INTEGER NOT NULL,status TEXT NOT NULL,folder TEXT NOT NULL DEFAULT '',installed INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS static_analysis (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL, payload TEXT NOT NULL); CREATE TRIGGER IF NOT EXISTS invalidate_static_analysis AFTER UPDATE OF folder,installed ON mods WHEN OLD.folder<>NEW.folder OR OLD.installed<>NEW.installed BEGIN DELETE FROM static_analysis WHERE id=NEW.id; END; PRAGMA user_version=1;"; cmd.ExecuteNonQuery();
         var columns=new HashSet<string>();cmd.CommandText="PRAGMA table_info(mods)";using(var r=cmd.ExecuteReader())while(r.Read())columns.Add(r.GetString(1));
         foreach(var name in new[]{"author","author_id"})if(!columns.Contains(name)){cmd.CommandText=$"ALTER TABLE mods ADD COLUMN {name} TEXT NOT NULL DEFAULT ''";cmd.ExecuteNonQuery();}
-        cmd.CommandText="CREATE TABLE IF NOT EXISTS focused_mods (id TEXT PRIMARY KEY); PRAGMA user_version=2;";cmd.ExecuteNonQuery();
+        cmd.CommandText="CREATE TABLE IF NOT EXISTS focused_mods (id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS steam_static_analysis (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL, payload BLOB NOT NULL); CREATE TABLE IF NOT EXISTS comparison_cache (scope TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload BLOB NOT NULL); PRAGMA user_version=3;";cmd.ExecuteNonQuery();
     }
     public HashSet<string> ReadFocus(){using var db=Open();using var cmd=db.CreateCommand();cmd.CommandText="SELECT id FROM focused_mods";using var r=cmd.ExecuteReader();var ids=new HashSet<string>();while(r.Read())ids.Add(r.GetString(0));return ids;}
     public void SetFocus(IEnumerable<string> ids,bool focused){using var db=Open();using var tx=db.BeginTransaction();using var cmd=db.CreateCommand();cmd.Transaction=tx;cmd.CommandText=focused?"INSERT OR IGNORE INTO focused_mods(id) VALUES($id)":"DELETE FROM focused_mods WHERE id=$id";var id=cmd.Parameters.Add("$id",SqliteType.Text);foreach(var value in ids.Distinct()){if(value!=VanillaIndex.Id&&(!ulong.TryParse(value,out var n)||n==0))continue;id.Value=value;cmd.ExecuteNonQuery();}tx.Commit();}
@@ -92,6 +92,7 @@ public sealed class Store
     }
     public void DeleteLocalSnapshots(Mod mod,CancellationToken ct)
     {
+        if(Settings.UseSteamWorkshop||mod.SteamManaged)throw new IOException("Steam Workshop is read-only.");
         if(!ulong.TryParse(mod.Id,out var id)||id==0)throw new IOException("Invalid Workshop ID.");
         var repository=Path.GetFullPath(Path.Combine(Root,"workshop"));
         var folder=Path.GetFullPath(Path.Combine(Root,mod.Folder));
@@ -119,6 +120,11 @@ public sealed class Store
     {
         using var db = Open(); using var cmd = db.CreateCommand(); cmd.CommandText = "SELECT id,title,updated,size,status,folder,installed,author,author_id FROM mods ORDER BY title"; using var r = cmd.ExecuteReader(); var result = new List<Mod>();
         while (r.Read()) result.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3),r.GetString(4),r.GetString(5),r.GetInt64(6),r.GetString(7),r.GetString(8))); return result;
+    }
+    public List<Mod> ReadActive()
+    {
+        var catalog=Read();
+        return Settings.UseSteamWorkshop?SteamRepository.Read(this,catalog):catalog;
     }
     public void Upsert(Mod m) => UpsertBatch(new[] { m }, CancellationToken.None);
     public void UpsertBatch(IEnumerable<Mod> mods, CancellationToken ct)
@@ -230,6 +236,7 @@ public sealed class Downloader(Store store) : IDisposable
     public void Dispose() { } // Each runscript process is owned by its download operation.
     public async Task<(int Succeeded,int Failed)> DownloadBatch(Mod[] mods,IProgress<string> progress,CancellationToken ct,bool force=false)
     {
+        if(store.Settings.UseSteamWorkshop||mods.Any(m=>m.SteamManaged))throw new IOException("Steam Workshop is read-only.");
         var exe=Path.Combine(store.Root,"steamcmd","steamcmd.exe");
         if(!File.Exists(exe))throw new FileNotFoundException("Install official SteamCMD into steamcmd/ first.",exe);
         if(mods.Any(m=>!Regex.IsMatch(m.Id,@"^\d+$")))throw new InvalidDataException("Invalid Workshop ID");

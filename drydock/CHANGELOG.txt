@@ -30,3 +30,11 @@ v0.1 b033 (Windows build verification pending)
 v0.1 b034 (Windows build verification pending)
 - Added explanatory UI tooltips and improved tooltip presentation.
 - Added CC BY-NC-SA 4.0 licensing for original project files.
+
+ v0.1 b035 (Windows build verification pending)
+- Added persistent DryDock / Steam Workshop repository location, Steam auto-detection and additional library discovery.
+- Steam Workshop files are read-only; Refresh rescans the selected repository.
+- Read UBOAT modlist.txt (also used by Flotilla), including optional game data folder override and sortable Order columns.
+- Replaced Show focused only with Show all; added Exclude Vanilla for the all-mods overlap map.
+- Restore fingerprint-validated analysis from SQLite and persist similarity comparisons separately for each repository location.
+- Existing analysis reports are reusable; comparisons from earlier builds must be recomputed once.

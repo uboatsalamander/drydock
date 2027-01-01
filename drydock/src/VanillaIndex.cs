@@ -56,6 +56,19 @@ internal static class VanillaIndex
     }
     internal static string Status(string root,string path){if(!File.Exists(Path.Combine(root,"vanilla.sqlite")))return "Not indexed";using var c=Open(root);if(Convert.ToInt32(Exec(c,null,"PRAGMA user_version"))!=Revision)return "Index schema outdated";using var q=c.CreateCommand();q.CommandText="SELECT path,build,indexed,skipped FROM baseline";using var r=q.ExecuteReader();if(!r.Read())return "Not indexed";var stale=!Valid(path)||!string.Equals(path,r.GetString(0),StringComparison.OrdinalIgnoreCase)||BuildId(path)!=r.GetString(1);var result=$"Build {r.GetString(1)} | Indexed {r.GetString(2)} | Skipped {r.GetInt32(3)}";r.Close();q.CommandText="SELECT path,size,stamp FROM assemblies";using(var a=q.ExecuteReader()){int count=0;while(a.Read()){count++;var f=new FileInfo(Path.Combine(path,a.GetString(0)));if(!f.Exists||f.Length!=a.GetInt64(1)||f.LastWriteTimeUtc.Ticks!=a.GetInt64(2))stale=true;}if(Valid(path)&&Directory.GetFiles(Path.Combine(path,"UBOAT_Data","Managed"),"*.dll").Length!=count)stale=true;result+=$" | {count} assemblies";}q.CommandText="SELECT kind,count(*) FROM symbols GROUP BY kind";using(var s=q.ExecuteReader())while(s.Read())result+=$" | {s.GetInt64(1)} {s.GetString(0)}";return (stale?"Possibly outdated / incomplete | ":"Index available | ")+result;}
     internal static bool IsGameAssembly(string path){var name=Path.GetFileName(path);return name.StartsWith("com.uboat.",StringComparison.OrdinalIgnoreCase)||name.StartsWith("Assembly-CSharp",StringComparison.OrdinalIgnoreCase);}
+    internal static bool MatchesFiles(string root,string path,CancellationToken ct)
+    {
+        if(!Valid(path)||!File.Exists(Path.Combine(root,"vanilla.sqlite")))return false;
+        using var c=Open(root);if(Convert.ToInt32(Exec(c,null,"PRAGMA user_version"))!=Revision)return false;
+        using var q=c.CreateCommand();q.CommandText="SELECT path,build,skipped FROM baseline";
+        using(var rd=q.ExecuteReader()){if(!rd.Read()||!string.Equals(path,rd.GetString(0),StringComparison.OrdinalIgnoreCase)||BuildId(path)!=rd.GetString(1)||rd.GetInt32(2)!=0)return false;}
+        q.CommandText="SELECT path,hash FROM assemblies";var known=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        using(var rd=q.ExecuteReader())while(rd.Read())known.Add(rd.GetString(0),rd.GetString(1));
+        var files=Directory.GetFiles(Path.Combine(path,"UBOAT_Data","Managed"),"*.dll");
+        if(files.Length!=known.Count)return false;
+        foreach(var file in files){ct.ThrowIfCancellationRequested();if(!known.TryGetValue(Path.GetRelativePath(path,file),out var hash))return false;using var stream=File.OpenRead(file);if(Convert.ToHexString(SHA256.HashData(stream))!=hash)return false;}
+        return true;
+    }
     internal static string Fingerprint(string root){using var c=Open(root);using var q=c.CreateCommand();q.CommandText="SELECT path,hash FROM assemblies ORDER BY path";using var rd=q.ExecuteReader();var items=new List<string>();while(rd.Read())items.Add(rd.GetString(0)+"="+rd.GetString(1));return string.Join("\n",items);}
     internal static void AddMetadataFindings(string root,List<Finding> rows,CancellationToken ct){
         using var c=Open(root);using var q=c.CreateCommand();q.CommandText="SELECT path,kind,type,name,signature,flags,token FROM symbols ORDER BY path,token";using var rd=q.ExecuteReader();

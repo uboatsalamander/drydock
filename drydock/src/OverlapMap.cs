@@ -76,6 +76,7 @@ internal sealed class OverlapMapWindow : Window
     private readonly Dictionary<string,string> authorIds;
     private readonly CheckBox excludeAuthor=new(){Content="Exclude same author",ToolTip="Hide similarity matches between mods with the same known author."};
     private bool excludeSameAuthor;
+    private readonly CheckBox excludeVanilla=new(){Content="Exclude Vanilla",ToolTip="Hide UBOAT Vanilla and all its connections in the all-mods scope."};
     private sealed class SavedLayout {
         public SavedLayout(){}
         public Dictionary<string,double[]> Positions {get;set;}=new();
@@ -84,7 +85,7 @@ internal sealed class OverlapMapWindow : Window
         public double Y {get;set;}
     }
     private Dictionary<string,SavedLayout> layouts=new();
-    private string NetworkScope=>focusedScope.IsChecked==true?"focused":"all";
+    private string NetworkScope=>focusedScope.IsChecked==true?"focused":excludeVanilla.IsChecked==true?"all-no-vanilla":"all";
     private void SaveLayout(){
         if(positionScope==null||!IsNetwork||positionScope!=NetworkScope||nodes.Count==0)return;
         layouts[positionScope]=new SavedLayout{Positions=positions.ToDictionary(x=>x.Key,x=>new[]{x.Value.X,x.Value.Y}),Scale=scale,X=offsetX,Y=offsetY};
@@ -123,7 +124,7 @@ internal sealed class OverlapMapWindow : Window
     private static SolidColorBrush Brush(string color)=>new((Color)ColorConverter.ConvertFromString(color));
     private static Brush EdgeBrush(string name)=>Brush(name switch{"Harmony"=>"#E4A657","Fields"=>"#70BC9A","Data Sheets"=>"#70B6CB","Assets"=>"#93A9CC","Similarity"=>"#B29ADB",_=>"#83B4CE"});
     private static string Short(string text,int max=35)=>text.Length>max?text[..(max-1)]+"…":text;
-    private string[] ScopeIds()=> (focusedScope.IsChecked==true?initiallyFocused:reports.Keys.ToArray()).Where(reports.ContainsKey).Distinct().OrderBy(id=>reports[id].Title,StringComparer.OrdinalIgnoreCase).ToArray();
+    private string[] ScopeIds()=> (focusedScope.IsChecked==true?initiallyFocused:reports.Keys.ToArray()).Where(reports.ContainsKey).Where(id=>focusedScope.IsChecked==true||excludeVanilla.IsChecked!=true||id!=VanillaIndex.Id).Distinct().OrderBy(id=>reports[id].Title,StringComparer.OrdinalIgnoreCase).ToArray();
 
     public OverlapMapWindow(ModAnalysis[] source,Dictionary<string,List<SimilarityHit>> comparisons,string[] selected,string[] focused,int localCount,Action<string,string?,string,HashSet<string>?> callback,Settings preferences,string rootPath,Dictionary<string,string> authors)
     {
@@ -141,7 +142,7 @@ internal sealed class OverlapMapWindow : Window
         var network=new RadioButton{Content="Network",ToolTip="Display mods as nodes and overlaps as connecting edges.",GroupName="View",IsChecked=true};
         var allScope=new RadioButton{Content="All analyzed mods",ToolTip="Include every analyzed mod in the map.",GroupName="Scope",IsChecked=true};
         Label("View");AddControl(network);AddControl(matrixView);AddControl(intersectionsView);AddControl(sharedView);
-        Label("Scope");AddControl(allScope);AddControl(focusedScope);group=null;
+        Label("Scope");AddControl(allScope);AddControl(focusedScope);excludeVanilla.IsChecked=settings.MapExcludeVanilla;AddControl(excludeVanilla);excludeVanilla.Click+=(_,_)=>{settings.MapExcludeVanilla=excludeVanilla.IsChecked==true;fitNext=true;Refresh();};group=null;
         var reset=new Button{Content="Reset layout",ToolTip="Discard saved node positions for this network scope and refit the map."};AddControl(reset);reset.Click+=(_,_)=>{if(!IsNetwork)return;layouts.Remove(NetworkScope);try{Store.WriteJson(layoutPath,layouts);}catch(Exception ex){status.Text="Layout save failed: "+ex.Message;}positions.Clear();positionScope=null;fitNext=true;Refresh();};
         var fit=new Button{Content="Fit to view",ToolTip="Adjust zoom and pan to fit the current visualization."};AddControl(fit);fit.Click+=(_,_)=>{if(IsNetwork)FitNetwork();else{fitNext=true;FitIfNeeded();}};
         Label("Category");foreach(var c in OverlapIndex.Categories){var check=new CheckBox{Content=c,ToolTip="Show or hide overlap findings in the "+c+" category.",IsChecked=settings.MapCategories.Contains(c),Foreground=EdgeBrush(c)};categories[c]=check;AddControl(check);check.Click+=(_,_)=>{settings.MapCategories=categories.Where(x=>x.Value.IsChecked==true).Select(x=>x.Key).ToArray();Refresh();};}
@@ -183,7 +184,7 @@ internal sealed class OverlapMapWindow : Window
     {
         if(!ready||closed)return;rebuild?.Cancel();var cts=new CancellationTokenSource();rebuild=cts;var ct=cts.Token;
         try{
-            var ids=ScopeIds();bool intersections=intersectionsView.IsChecked==true||sharedView.IsChecked==true; bool matrix=matrixView.IsChecked==true; categories["Similarity"].IsEnabled=!intersections; confidencePanel.Visibility=!intersections&&categories["Similarity"].IsChecked==true?Visibility.Visible:Visibility.Collapsed;sharedOnly.Visibility=intersectionsView.IsChecked==true?Visibility.Visible:Visibility.Collapsed;excludeAuthor.Visibility=confidencePanel.Visibility;
+            excludeVanilla.Visibility=focusedScope.IsChecked==true?Visibility.Collapsed:Visibility.Visible;var ids=ScopeIds();bool intersections=intersectionsView.IsChecked==true||sharedView.IsChecked==true; bool matrix=matrixView.IsChecked==true; categories["Similarity"].IsEnabled=!intersections; confidencePanel.Visibility=!intersections&&categories["Similarity"].IsChecked==true?Visibility.Visible:Visibility.Collapsed;sharedOnly.Visibility=intersectionsView.IsChecked==true?Visibility.Visible:Visibility.Collapsed;excludeAuthor.Visibility=confidencePanel.Visibility;
             var cats=categories.Where(x=>x.Value.IsChecked==true&&(!intersections||x.Key!="Similarity")).Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
             string cat=string.Join(", ",cats);string cacheKey=(intersections?"I":"N")+"|"+string.Join(",",ids)+"|"+cat+"|"+ConfidenceLevel+"|"+excludeSameAuthor;
             if(dragged!=null&&nodes.TryGetValue(dragged,out var draggingNode))draggingNode.ReleaseMouseCapture();dragged=null;detailA=detailB=null;targets.ItemsSource=null;detailTitle.Text="No selection";canvas.Children.Clear();nodes.Clear();lines.Clear();hoveredEdge=selectedEdge=null;

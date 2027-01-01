@@ -37,7 +37,7 @@ could not be independently retrieved during the documentation check.
 Microsoft single-file reference:
 https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/overview
 SDK and Microsoft reference pages checked 2026-12-30.
-Windows compilation of b030 and b031 succeeded. The user reported b032 functionality working. b033 requires Windows compilation and feature verification.
+Windows compilation of b030 and b031 succeeded. The user reported b032 functionality working. The user confirmed b034 works. b035 requires Windows compilation and feature verification.
 
 Optional Git development: install Git for Windows from https://git-scm.com/download/win.
 Run .\initialize_git.ps1 to initialize or configure the root repository and enable publication hooks. Review the staged diff before committing.
