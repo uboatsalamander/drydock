@@ -87,12 +87,12 @@ public partial class MainWindow
         RepositorySourcePanel.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed;
         SteamSource.IsChecked=SteamMode;DryDockSource.IsChecked=!SteamMode;
         RepositorySourceButtons.IsEnabled=active==null;
-        DownloadButton.IsEnabled=AllButton.IsEnabled=active==null&&!SteamMode;
+        DownloadButton.IsEnabled=AllButton.IsEnabled=active==null&&(page!="Repository"||!SteamMode);
         RepositoryRefreshButton.ToolTip=SteamMode?"Rescan Steam Workshop folders and reload the configured mod order. Steam manages downloads and updates.":"Reconcile DryDock snapshots and reload the configured mod order.";
         PreviousColumn.Visibility=page=="Repository"&&!SteamMode?Visibility.Visible:Visibility.Collapsed;
         Summary.Visibility=page=="Repository"?Visibility.Collapsed:Visibility.Visible;
         IncludeLocalMods.IsChecked=store.Settings.IncludeLocalMods;
-        DownloadButton.Visibility=AllButton.Visibility=SteamMode?Visibility.Collapsed:Visibility.Visible;
+        DownloadButton.Visibility=AllButton.Visibility=page=="Repository"&&SteamMode?Visibility.Collapsed:Visibility.Visible;
         DownloadButton.Content=page=="Repository"?"Update selected":"Download / update selected";
         DownloadButton.ToolTip=page=="Repository"?"Update selected local snapshots using the last scanned Workshop metadata. Ignored and current mods are skipped.":"Download or update selected Workshop mods. Ignored and current mods are skipped.";
         AllButton.ToolTip=page=="Repository"?"Update all local snapshots, regardless of selection or search filters, using the last scanned Workshop metadata.":"Download or update all eligible Workshop mods.";

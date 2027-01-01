@@ -46,3 +46,11 @@ v0.1 b034 (Windows build verification pending)
 - Display and persist detected UBOAT user data folder.
 - Persist file hashes keyed by path, size, last-write and creation timestamps. Reuse decoded reports and comparisons in memory; share Vanilla report. Full validation on Refresh and explicit analysis/comparison.
 - Online metadata refresh before updates is not included.
+
+v0.1 b037 (Windows verification pending)
+- Wrap tooltip text; align repository controls and retain Workshop downloads in Steam repository mode.
+- Persist independent column layouts; rename Include local mods and Local mod status.
+- Preserve Network positions when excluding Vanilla; label local Analysis entries; lower-triangle Matrix.
+- Apply same-author exclusion across overlap categories; ignore Preview.png; resize Shared targets panel.
+- Inspect UnityFS bundles by header, inventory objects and local container paths, hash serialized bytes and bundle files, and expose candidate asset overlaps.
+- Add AssetsTools.NET 3.0.6 and analyzer revision 6; reanalysis required. External streamed data and legacy bundle parsing are not supported.

@@ -36,7 +36,7 @@ internal static class GameLocalMods
                         if((prop.Name.Equals("name",StringComparison.OrdinalIgnoreCase)||prop.Name.Equals("title",StringComparison.OrdinalIgnoreCase))&&prop.Value.ValueKind==JsonValueKind.String&&!string.IsNullOrWhiteSpace(prop.Value.GetString()))title=prop.Value.GetString()!;
                         if(prop.Name.Equals("author",StringComparison.OrdinalIgnoreCase))author=prop.Value.ToString();
                     }
-                    result.Add(new Mod(Prefix+key,title,0,0,"Local mod (read-only)",path,0,author,"",false,true));
+                    result.Add(new Mod(Prefix+key,title,0,0,"Local mod",path,0,author,"",false,true));
                 }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException){store.Log("[Local mods] "+ex.Message);}
             }
         }catch(Exception ex){store.Log("[Local mods] "+ex.Message);}

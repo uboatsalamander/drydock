@@ -8,7 +8,13 @@ using System.Windows.Controls;
 namespace DryDock;
 public partial class MainWindow
 {
-    private sealed record AnalysisRow(Mod Mod,string Status,bool Focused,GameModOrder Order){public string OrderText=>Order.Display(Mod);public int OrderRank=>Order.SortRank(Mod);public string Title=>Mod.Title;public string Author=>Mod.Author;}
+    private static string AssetOverlapDescription(Finding a,Finding b)
+    {
+        if(a.AssetHash.Length==0||b.AssetHash.Length==0)return "Potential overlap (not a confirmed conflict)";
+        if(a.AssetHash==b.AssetHash)return a.AssetKind=="Bundle"?"Identical bundle bytes":"Identical serialized object bytes; external data and references may differ";
+        return a.AssetKind=="Bundle"?"Same bundle name, different file bytes (potential conflict)":"Same internal asset path, different serialized bytes (potential conflict)";
+    }
+    private sealed record AnalysisRow(Mod Mod,string Status,bool Focused,GameModOrder Order){public string OrderText=>Order.Display(Mod);public int OrderRank=>Order.SortRank(Mod);public string Title=>Mod.Title+(Mod.GameLocal?" (local)":"");public string Author=>Mod.Author;}
     private HashSet<string> focusedIds=new();
     private Mod[] AnalysisLocalMods(){
         IEnumerable<Mod> mods=items.Where(m=>m.Folder.Length>0);
@@ -25,7 +31,7 @@ public partial class MainWindow
     private async void CompareFocused(object sender,RoutedEventArgs e)=>await AnalyzeMods(FocusedMods(),false,true);
     private void SimilarityFilterChanged(object sender,RoutedEventArgs e){if(ConfidenceLabel==null||ConfidenceFilter==null)return; ConfidenceLabel.Text=SimilarityConfidence.Label((int)ConfidenceFilter.Value); if(store!=null)store.Settings.SimilarityMinimum=(int)ConfidenceFilter.Value; if(page=="Analysis")ShowAnalysis();}
     private void AuthorFilterChanged(object sender,RoutedEventArgs e){if(store==null)return;store.Settings.ExcludeSameAuthor=ExcludeSameAuthor.IsChecked==true;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);overlapWindow?.Close();ShowAnalysis();}
-    private bool SameAuthor(string a,string b){var x=items.FirstOrDefault(m=>m.Id==a)?.AuthorId;return !string.IsNullOrWhiteSpace(x)&&x!="0"&&x==items.FirstOrDefault(m=>m.Id==b)?.AuthorId;}
+    private bool SameAuthor(string a,string b)=>OverlapIndex.SameAuthor(items.FirstOrDefault(m=>m.Id==a),items.FirstOrDefault(m=>m.Id==b));
     private readonly Dictionary<string,ModAnalysis> verifiedAnalysis=new();
     private readonly HashSet<string> cachedComparisonIds=new();
     private readonly Dictionary<string,List<SimilarityHit>> similarityByMod=new();
@@ -71,7 +77,7 @@ public partial class MainWindow
         CompareSourceButton.Visibility=f.Category is "Similarity" or "Conflicts"?Visibility.Visible:Visibility.Collapsed;
         var text=$"{f.Name}\n\n{f.Detail}";
         if(f.Location.Length>0)text+="\nSource: "+f.Location;
-        if(AnalysisMods.SelectedItem is AnalysisRow row)text+="\nSelected mod: "+row.Mod.Title+SourcePreview(row.Mod,f.Location,f.EndLine);
+        if(AnalysisMods.SelectedItem is AnalysisRow row)text+="\nSelected mod: "+row.Title+SourcePreview(row.Mod,f.Location,f.EndLine);
         if(f.OtherId.Length>0&&AnalysisLocalMods().FirstOrDefault(m=>m.Id==f.OtherId) is {} other)text+="\n\nOther mod: "+other.Title+"\nSource: "+f.OtherLocation+SourcePreview(other,f.OtherLocation,f.OtherEndLine);
         FindingDetail.Text=text;
     }
@@ -109,14 +115,14 @@ public partial class MainWindow
         if(store==null||AnalysisCoverage==null||FindingsGrid==null||FindingAuthor==null)return;
         UpdateAnalysisButtons();
         foreach(var button in AnalysisTabs.Children.OfType<Button>())button.FontWeight=Equals(button.Content,analysisTab)?FontWeights.Bold:FontWeights.Normal;
-        var mod=(AnalysisMods.SelectedItem as AnalysisRow)?.Mod; AnalysisTitle.Text=mod?.Title??"Select a local mod";
+        var mod=(AnalysisMods.SelectedItem as AnalysisRow)?.Mod; AnalysisTitle.Text=(AnalysisMods.SelectedItem as AnalysisRow)?.Title??"Select a local mod";
         var report=mod!=null?verifiedAnalysis.GetValueOrDefault(mod.Id):null;
         AnalysisCoverage.Text=report==null?"Run analysis to calculate results or validate the saved report for this snapshot.":$"Results: {report.Findings.Count}    Code blocks: {report.Code.Count}\n{(report.Partial?"Partial analysis (skipped files or syntax errors)":mod?.Id==VanillaIndex.Id?"Game metadata and decompiled source candidates":"Syntax and file inventory")}\nGame symbols: Not resolved";
         IEnumerable<Finding> rows=report?.Findings.Where(f=>f.Category==analysisTab)??Enumerable.Empty<Finding>();
         if(report!=null&&analysisTab=="Summary")rows=rows.Concat(report.Findings.Where(f=>f.Category!="Summary").GroupBy(f=>f.Category).Select(g=>new Finding("Summary",g.Key,$"{g.Count()} results","")));
         if(report!=null&&analysisTab=="Conflicts"){
             var own=report.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).ToLookup(f=>OverlapIndex.Key(f));
-            rows=verifiedAnalysis.Values.Where(a=>a.Id!=report.Id).SelectMany(a=>a.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).SelectMany(f=>own[OverlapIndex.Key(f)].Select(r=>new Finding("Conflicts",a.Title,$"Target: {OverlapIndex.Label(OverlapIndex.Key(f)!)}\nCategory: {f.Category}\nPotential overlap (not a confirmed conflict)\n\nSelected: {r.Name}\n{r.Detail}\n\nOther: {f.Name}\n{f.Detail}",r.Location,f.Target,a.Id,f.Location,r.EndLine,f.EndLine){OverlapKey=OverlapIndex.Key(f)!})));
+            rows=verifiedAnalysis.Values.Where(a=>a.Id!=report.Id&&(!store.Settings.ExcludeSameAuthor||!SameAuthor(report.Id,a.Id))).SelectMany(a=>a.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).SelectMany(f=>own[OverlapIndex.Key(f)].Select(r=>new Finding("Conflicts",a.Title,$"Target: {OverlapIndex.Label(OverlapIndex.Key(f)!)}\nCategory: {f.Category}\n{AssetOverlapDescription(r,f)}\n\nSelected: {r.Name}\n{r.Detail}\n\nOther: {f.Name}\n{f.Detail}",r.Location,f.Target,a.Id,f.Location,r.EndLine,f.EndLine){OverlapKey=OverlapIndex.Key(f)!})));
         }
         SimilarityFilters.Visibility=analysisTab=="Similarity"?Visibility.Visible:Visibility.Collapsed;
         if(analysisTab=="Similarity")rows=mod!=null&&similarityByMod.TryGetValue(mod.Id,out var hits)?hits.Where(h=>h.Confidence>=Math.Max(1,(int)ConfidenceFilter.Value)&&(!store.Settings.ExcludeSameAuthor||!SameAuthor(mod.Id,h.OtherId))).Select(h=>new Finding("Similarity",h.OtherMod,$"{h.Kind}\nConfidence: {SimilarityConfidence.Label(h.Confidence)}\n{h.Score}\nSelected block: {h.Block}\nOther block: {h.OtherBlock}",h.Location,"",h.OtherId,h.OtherLocation,h.EndLine,h.OtherEndLine)):Enumerable.Empty<Finding>();
@@ -136,7 +142,7 @@ public partial class MainWindow
         if(active!=null||verifiedAnalysis.Count==0)return;
         if(overlapWindow!=null){overlapWindow.Activate();return;}
         var selected=AnalysisSelectionMods().Select(m=>m.Id).ToArray();
-        overlapWindow=new OverlapMapWindow(verifiedAnalysis.Values.ToArray(),similarityByMod,selected,FocusedMods().Select(m=>m.Id).ToArray(),AnalysisLocalMods().Length,ProbeOverlap,store!.Settings,store.Root,AnalysisLocalMods().ToDictionary(m=>m.Id,m=>m.AuthorId)){Owner=this};
+        overlapWindow=new OverlapMapWindow(verifiedAnalysis.Values.ToArray(),similarityByMod,selected,FocusedMods().Select(m=>m.Id).ToArray(),AnalysisLocalMods().Length,ProbeOverlap,store!.Settings,store.Root,AnalysisLocalMods().ToDictionary(m=>m.Id,m=>m)){Owner=this};
         overlapWindow.Closed+=(_,_)=>{overlapWindow=null;try{if(store!=null){ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);if(page=="Analysis")ShowAnalysis();}}catch(Exception ex){store?.Log("[Map settings] "+ex.Message);}};
         NativeTheme.Apply(overlapWindow);overlapWindow.Show();
     }

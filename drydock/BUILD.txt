@@ -12,7 +12,7 @@ Required:
 3. Windows PowerShell (included in Windows), or PowerShell 7.
 4. Internet access to NuGet for initial dependency restore:
    https://api.nuget.org/v3/index.json
-   Roslyn, AngleSharp, Microsoft.Data.Sqlite and ICSharpCode.Decompiler are restored automatically.
+   Roslyn, AngleSharp, Microsoft.Data.Sqlite ICSharpCode.Decompiler and AssetsTools.NET 3.0.6 are restored automatically.
    Visual Studio, separate MSBuild, Unity and UBOAT are not required to compile.
 
 Open PowerShell in D:\DryDock\drydock (or your relocated source directory).
@@ -51,3 +51,5 @@ Updates synchronize tracked files to origin/main, overwriting local changes and 
 Close DryDock before updating with -build. Known legacy hooksPath .githooks is migrated automatically; unknown custom paths require manual review. See ../README.md for beginner installation instructions.
 
  b036: Windows build and performance verification pending. SQLite schema adds file_fingerprint; retain database.sqlite when updating.
+
+b037: analyzer revision 6 invalidates earlier analysis reports and comparisons; reanalyze mods. Windows compilation and Unity bundle runtime verification pending.

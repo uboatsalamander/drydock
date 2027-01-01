@@ -22,20 +22,61 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b036"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b037"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
+    private Dictionary<string,ColumnLayout> columnLayouts=new();
+    private string? browseColumnScope,analysisColumnScope;
+    private void CaptureGridColumns(DataGrid grid,string? scope)
+    {
+        if(scope==null)return;
+        foreach(var column in grid.Columns)
+            columnLayouts[scope+column.SortMemberPath]=new ColumnLayout(column.Width.Value,column.Width.UnitType.ToString());
+    }
+    private void RestoreGridColumns(DataGrid grid,string scope,string legacy)
+    {
+        foreach(var column in grid.Columns)
+        {
+            var key=scope+column.SortMemberPath;
+            if(!columnLayouts.TryGetValue(key,out var saved)&&!columnLayouts.TryGetValue(legacy+column.SortMemberPath,out saved))continue;
+            if(double.IsFinite(saved.Value)&&saved.Value>=0&&saved.Value<=10000&&Enum.TryParse<DataGridLengthUnitType>(saved.Unit,out var unit)&&Enum.IsDefined(unit))
+                column.Width=new DataGridLength(saved.Value,unit);
+        }
+    }
+    private void CaptureColumnLayouts()
+    {
+        CaptureGridColumns(Mods,browseColumnScope);
+        CaptureGridColumns(AnalysisMods,analysisColumnScope==null?null:analysisColumnScope+"Mods.");
+        CaptureGridColumns(FindingsGrid,analysisColumnScope==null?null:analysisColumnScope+"Results.");
+    }
+    private void SwitchColumnLayouts()
+    {
+        var source=SteamMode?"Steam.":"DryDock.";
+        var browse=page=="Workshop"?"Workshop.":page=="Repository"?"Repository."+source:null;
+        if(browse!=null&&browse!=browseColumnScope)
+        {
+            CaptureGridColumns(Mods,browseColumnScope);
+            RestoreGridColumns(Mods,browse,"");browseColumnScope=browse;
+        }
+        var analysis="Analysis."+source;
+        if(analysis!=analysisColumnScope)
+        {
+            CaptureGridColumns(AnalysisMods,analysisColumnScope==null?null:analysisColumnScope+"Mods.");
+            CaptureGridColumns(FindingsGrid,analysisColumnScope==null?null:analysisColumnScope+"Results.");
+            RestoreGridColumns(AnalysisMods,analysis+"Mods.","AnalysisMods.");
+            RestoreGridColumns(FindingsGrid,analysis+"Results.","AnalysisResults.");
+            analysisColumnScope=analysis;
+        }
+    }
     private void RestoreLayout()
     {
-        var layout=store?.Settings.Layout; if(layout==null)return;
+        var layout=store?.Settings.Layout; if(layout==null){foreach(var (grid,prefix) in new[]{(Mods,""),(AnalysisMods,"AnalysisMods."),(FindingsGrid,"AnalysisResults.")})CaptureGridColumns(grid,prefix);return;}
         if(double.IsFinite(layout.Width)&&layout.Width>=MinWidth)Width=Math.Min(layout.Width,Math.Max(MinWidth,SystemParameters.VirtualScreenWidth));
         if(double.IsFinite(layout.Height)&&layout.Height>=MinHeight)Height=Math.Min(layout.Height,Math.Max(MinHeight,SystemParameters.VirtualScreenHeight));
-        foreach(var (grid,prefix) in new[]{(Mods,""),(AnalysisMods,"AnalysisMods."),(FindingsGrid,"AnalysisResults.")})foreach(var column in grid.Columns)
-        {
-            if(layout.Columns==null||!layout.Columns.TryGetValue(prefix+column.SortMemberPath,out var saved)||!double.IsFinite(saved.Value)||saved.Value<0||saved.Value>10000)continue;
-            if(Enum.TryParse<DataGridLengthUnitType>(saved.Unit,out var unit)&&Enum.IsDefined(unit))column.Width=new DataGridLength(saved.Value,unit);
-        }
+        columnLayouts=new Dictionary<string,ColumnLayout>(layout.Columns??new());
+        foreach(var (grid,prefix) in new[]{(Mods,""),(AnalysisMods,"AnalysisMods."),(FindingsGrid,"AnalysisResults.")})foreach(var column in grid.Columns)if(!columnLayouts.ContainsKey(prefix+column.SortMemberPath))columnLayouts[prefix+column.SortMemberPath]=new ColumnLayout(column.Width.Value,column.Width.UnitType.ToString());
+        SwitchColumnLayouts();
         if(double.IsFinite(layout.AnalysisListWidth))AnalysisListColumn.Width=new GridLength(Math.Clamp(layout.AnalysisListWidth,130,Math.Max(130,Width-520)));
         if(double.IsFinite(layout.AnalysisDetailFraction)){var fraction=Math.Clamp(layout.AnalysisDetailFraction,.10,.85);AnalysisDetailRow.Height=new GridLength(fraction,GridUnitType.Star);AnalysisResultsRow.Height=new GridLength(1-fraction,GridUnitType.Star);}
         if(layout.Maximized)WindowState=WindowState.Maximized;
@@ -50,7 +91,7 @@ public partial class MainWindow : Window
             layout.AnalysisListWidth=AnalysisListColumn.Width.Value;
             var total=AnalysisDetailRow.Height.Value+AnalysisResultsRow.Height.Value;
             if(total>0)layout.AnalysisDetailFraction=AnalysisDetailRow.Height.Value/total;
-            foreach(var (grid,prefix) in new[]{(Mods,""),(AnalysisMods,"AnalysisMods."),(FindingsGrid,"AnalysisResults.")})foreach(var column in grid.Columns)layout.Columns[prefix+column.SortMemberPath]=new ColumnLayout(column.Width.Value,column.Width.UnitType.ToString());
+            CaptureColumnLayouts();layout.Columns=new Dictionary<string,ColumnLayout>(columnLayouts);
             store.Settings.Layout=layout;
             Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);
         }
@@ -62,6 +103,7 @@ public partial class MainWindow : Window
     private void Render()
     {
         if(store==null)return;
+        SwitchColumnLayouts();
         WorkshopStatus.Visibility=page is "Workshop" or "Repository"?Visibility.Visible:Visibility.Collapsed;
         Heading.Text=page; bool browse=page is "Workshop" or "Repository"; bool overview=page=="Overview";
         Actions.Visibility=browse?Visibility.Visible:Visibility.Collapsed; Mods.Visibility=browse?Visibility.Visible:Visibility.Collapsed; Dashboard.Visibility=overview?Visibility.Visible:Visibility.Collapsed; Detail.Visibility=browse||overview?Visibility.Collapsed:Visibility.Visible;
@@ -78,7 +120,7 @@ public partial class MainWindow : Window
             var since=dateOk?new DateTimeOffset(DateTime.SpecifyKind(date,DateTimeKind.Utc)).ToUnixTimeSeconds():0;
             var sorting=Mods.Items.SortDescriptions.ToArray(); var selected=Mods.SelectedItems.Cast<ModRow>().Select(x=>x.Id).ToHashSet();
             renderingMods=true;
-            try{Mods.ItemsSource=items.Where(m=>(page!="Repository"||m.Folder.Length>0)&&(page!="Workshop"||!m.GameLocal)&&(page!="Workshop"||ShowIgnoredCheckBox.IsChecked==true||!ignored.ContainsKey(m.Id))&&(m.Matches(query))&&(!dateOk||m.UpdatedUnix>=since)&&(!sizeOk||m.Size>0&&m.Size/1048576d<=maximum)).Select(m=>new ModRow(m,store.Root,ignored.ContainsKey(m.Id),gameModOrder)).ToList();
+            try{Mods.ItemsSource=(page=="Workshop"?store.Read():items).Where(m=>(page!="Repository"||m.Folder.Length>0)&&(page!="Workshop"||!m.GameLocal)&&(page!="Workshop"||ShowIgnoredCheckBox.IsChecked==true||!ignored.ContainsKey(m.Id))&&(m.Matches(query))&&(!dateOk||m.UpdatedUnix>=since)&&(!sizeOk||m.Size>0&&m.Size/1048576d<=maximum)).Select(m=>new ModRow(m,store.Root,ignored.ContainsKey(m.Id),gameModOrder)).ToList();
             foreach(var sort in sorting)Mods.Items.SortDescriptions.Add(sort);
             foreach(var column in Mods.Columns){var match=sorting.Where(x=>x.PropertyName==column.SortMemberPath).ToArray();column.SortDirection=match.Length>0?match[0].Direction:null;}
             foreach(ModRow row in Mods.Items)if(selected.Contains(row.Id))Mods.SelectedItems.Add(row);}
@@ -86,7 +128,7 @@ public partial class MainWindow : Window
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
         else if(page=="Settings"){Summary.Text="Game index and database maintenance";if(active==null){LoadDatabaseStats();LoadVanilla();LoadSteam();LoadGameData();}}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b036."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b037."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
     }
     private void WorkshopSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -114,7 +156,7 @@ public partial class MainWindow : Window
         catch(Exception ex){Status.Text=activity="Operation could not be completed. See Logs for details.";store.Log(ex.ToString());}
         finally{active.Dispose();active=null;SetBusy(false);Reload();}
     }
-    private void SetBusy(bool busy){ScanButton.IsEnabled=DownloadButton.IsEnabled=AllButton.IsEnabled=RepositoryRefreshButton.IsEnabled=!busy;OptimizeDatabaseButton.IsEnabled=DatabaseStatsButton.IsEnabled=!busy; VanillaButtons.IsEnabled=GamePathBox.IsEnabled=SteamButtons.IsEnabled=SteamPathBox.IsEnabled=RepositorySourceButtons.IsEnabled=GameDataPathBox.IsEnabled=GameDataButtons.IsEnabled=!busy;DownloadButton.IsEnabled=AllButton.IsEnabled=!busy&&!SteamMode; CancelButton.IsEnabled=busy; AnalyzeAllButton.IsEnabled=!busy;UpdateAnalysisButtons();}
+    private void SetBusy(bool busy){ScanButton.IsEnabled=DownloadButton.IsEnabled=AllButton.IsEnabled=RepositoryRefreshButton.IsEnabled=!busy;OptimizeDatabaseButton.IsEnabled=DatabaseStatsButton.IsEnabled=!busy; VanillaButtons.IsEnabled=GamePathBox.IsEnabled=SteamButtons.IsEnabled=SteamPathBox.IsEnabled=RepositorySourceButtons.IsEnabled=GameDataPathBox.IsEnabled=GameDataButtons.IsEnabled=!busy;DownloadButton.IsEnabled=AllButton.IsEnabled=!busy&&(page!="Repository"||!SteamMode); CancelButton.IsEnabled=busy; AnalyzeAllButton.IsEnabled=!busy;UpdateAnalysisButtons();}
     private async void Scan(object sender,RoutedEventArgs e)=>await Run(async ct=>{
         IProgress<string> progress=new Progress<string>(s=>{if(active!=null)Status.Text=s;}); var repository=store!;
         var count=await Task.Run(async ()=>{
@@ -128,11 +170,11 @@ public partial class MainWindow : Window
         activity=$"Workshop scan completed: {count} mods found.";
     });
     private async void Download(object sender,RoutedEventArgs e)=>await DownloadMods(Mods.SelectedItems.Cast<ModRow>().Select(x=>x.Mod).ToArray());
-    private async void DownloadAll(object sender,RoutedEventArgs e)=>await DownloadMods(items.Where(m=>page!="Repository"||m.Folder.Length>0).ToArray());
+    private async void DownloadAll(object sender,RoutedEventArgs e)=>await DownloadMods((page=="Workshop"?store!.Read():items).Where(m=>page!="Repository"||m.Folder.Length>0).ToArray());
     private bool IsCurrent(Mod mod) => mod.Status=="Downloaded" && mod.UpdatedUnix>0 && mod.InstalledUnix==mod.UpdatedUnix && mod.Folder.Length>0 && Directory.Exists(Path.Combine(store!.Root,mod.Folder,"current"));
     private async Task DownloadMods(Mod[] mods,bool force=false)
     {
-        if(active!=null||store==null||SteamMode||mods.Any(m=>m.SteamManaged))return;
+        if(active!=null||store==null||(page=="Repository"&&SteamMode)||mods.Any(m=>m.SteamManaged))return;
         mods=mods.Where(m=>!m.GameLocal).DistinctBy(m=>m.Id).ToArray();
         int ignoredCount=mods.Count(m=>ignored.ContainsKey(m.Id));
         mods=mods.Where(m=>!ignored.ContainsKey(m.Id)).ToArray();
@@ -245,8 +287,8 @@ public partial class MainWindow : Window
         if(!mod.Mod.GameLocal)Add("Open workshop page","M 7,2 L 2,2 2,14 14,14 14,9 M 9,1 L 15,1 15,7 M 15,1 L 7,9",()=>{ModDetails.Open(ModDetails.Url(mod.Mod));return Task.CompletedTask;});
         string? local=null;try{local=ModDetails.LocalDirectory(mod.Mod,store.Root);}catch(Exception ex){store.Log(ex.Message);}
         Add("Open local directory","M 1,13 L 1,3 6,3 8,5 15,5 15,13 Z",()=>{ModDetails.Open(local!);return Task.CompletedTask;},local!=null);
-        Add("Download / update","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod}),active==null&&!SteamMode&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
-        Add("Force download","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod},force:true),active==null&&!SteamMode&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
+        Add("Download / update","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod}),active==null&&(!repositoryPage||!SteamMode)&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
+        Add("Force download","M 8,1 L 8,10 M 4,6 L 8,10 12,6 M 1,11 L 1,15 15,15 15,11",async ()=>await DownloadMods(new[]{mod.Mod},force:true),active==null&&(!repositoryPage||!SteamMode)&&!mod.Mod.GameLocal&&!ignored.ContainsKey(mod.Id));
         if(!repositoryPage)Add(ignored.ContainsKey(mod.Id)?"Unignore":"Ignore","M 1,8 Q 8,-2 15,8 Q 8,18 1,8 M 6,8 A 2,2 0 1 0 10,8 A 2,2 0 1 0 6,8 M 2,2 L 14,14",()=>{SetIgnored(mod,!ignored.ContainsKey(mod.Id));return Task.CompletedTask;});
         if(repositoryPage)Add("Delete local data","M 2,4 L 14,4 M 5,4 L 5,2 11,2 11,4 M 4,4 L 5,15 11,15 12,4 M 7,7 L 7,12 M 9,7 L 9,12",async ()=>await DeleteLocal(mod.Mod),active==null&&!SteamMode&&!mod.Mod.GameLocal&&local!=null);
         menu.PlacementTarget=row;menu.IsOpen=true;e.Handled=true;

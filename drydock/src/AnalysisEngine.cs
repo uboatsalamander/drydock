@@ -20,6 +20,9 @@ internal sealed record Finding(string Category,string Name,string Detail,string 
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public string Author { get; init; } = "";
+    public string AssetKind { get; init; } = "";
+    public string AssetIdentity { get; init; } = "";
+    public string AssetHash { get; init; } = "";
     [System.Text.Json.Serialization.JsonIgnore] public string OverlapKey { get; init; } = "";
     [System.Text.Json.Serialization.JsonIgnore]
     public string DetailSummary => Category=="Similarity" ? string.Join(". ",Detail.Split('\n').Take(2)) : Detail.Split('\n')[0];
@@ -33,7 +36,7 @@ internal sealed record SimilarityHit(string OtherId,string OtherMod,string Kind,
 internal static class SimilarityConfidence { public static string Label(int level)=>level switch{4=>"Very high",3=>"High",2=>"Medium",1=>"Low",_=>"Boilerplate"}; }
 internal sealed class AnalysisEngine(Store store)
 {
-    internal const int Revision=5;
+    internal const int Revision=6;
     internal static bool CommonMember(string name)=>System.Text.RegularExpressions.Regex.IsMatch(name,@"^(?:(?:global::)?System\.Reflection\.)?BindingFlags\.|^(?:System\.)?(?:StringComparison|StringSplitOptions|Math|MathF|Environment|DateTime|TimeSpan|Console)\.|^(?:System\.Reflection\.Emit\.)?OpCodes\.");
     internal Action<string>? Diagnostic {get;set;}
     private SqliteConnection Open(){var c=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(store.Root,"database.sqlite"),DefaultTimeout=10,Pooling=false}.ToString());c.Open();return c;}
@@ -92,6 +95,82 @@ internal sealed class AnalysisEngine(Store store)
         var cached=memory!=null&&memory.TryGetValue(mod.Id,out var prior)&&prior.Fingerprint==fingerprint?prior:Cached(mod.Id,fingerprint,mod.SteamManaged);
         return cached==null?null:cached with{Title=mod.Title};
     }
+    private static string HashRange(Stream stream,long offset,long length,CancellationToken ct)
+    {
+        if(offset<0||length<0||offset>stream.Length||length>stream.Length-offset)throw new IOException("Invalid asset byte range.");
+        long original=stream.Position;
+        try{
+            stream.Position=offset;
+            using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
+            try{while(length>0){ct.ThrowIfCancellationRequested();int n=stream.Read(buffer,0,(int)Math.Min(length,65536));if(n==0)throw new EndOfStreamException();hash.AppendData(buffer,0,n);length-=n;}return Convert.ToHexString(hash.GetHashAndReset());}
+            finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer);}
+        }finally{stream.Position=original;}
+    }
+    private static void ReadBundle(string file,string rel,string signature,List<Finding> rows,CancellationToken ct)
+    {
+        rows.Add(new("Assets",Path.GetFileName(file),$"Unity bundle signature: {signature}\nSize: {new FileInfo(file).Length:N0} bytes",rel));
+        if(signature!="UnityFS")throw new IOException("Legacy Unity bundle format identified but not inspected.");
+        if(new FileInfo(file).Length>256L*1024*1024)throw new IOException("Bundle exceeds 256 MiB inspection limit.");
+        var manager=new AssetsTools.NET.Extra.AssetsManager();
+        try{
+            ct.ThrowIfCancellationRequested();
+            string bundleHash;using(var input=File.OpenRead(file))bundleHash=HashRange(input,0,input.Length,ct);
+            using(var probeStream=File.OpenRead(file)){
+                var probe=new AssetsTools.NET.AssetBundleFile();
+                probe.Read(new AssetsTools.NET.AssetsFileReader(probeStream));
+                if(probe.BlockAndDirInfo.BlockInfos.Sum(b=>(long)b.DecompressedSize)>512L*1024*1024)throw new IOException("Bundle exceeds 512 MiB decompressed inspection limit.");
+            }
+            ct.ThrowIfCancellationRequested();
+            var bundle=manager.LoadBundleFile(file,true);
+            var names=bundle.file.GetAllFileNames();
+            rows.Add(new("Assets",Path.GetFileName(file),$"Unity bundle: {signature}\nEngine: {bundle.file.Header.EngineVersion}\nEntries: {names.Count}\nSHA-256: {bundleHash}",rel){AssetKind="Bundle",AssetIdentity=Path.GetFileName(file),AssetHash=bundleHash});
+            if(names.Count>10000)throw new IOException("Bundle entry count exceeds limit.");
+            int total=0;
+            for(int i=0;i<names.Count;i++){
+                ct.ThrowIfCancellationRequested();
+                bundle.file.GetFileRange(i,out long offset,out long length);
+                rows.Add(new("Assets",names[i],$"Bundle entry\nSize: {length:N0} bytes",rel){AssetKind="Entry",AssetIdentity=names[i]});
+                if(!bundle.file.IsAssetsFile(i))continue;
+                var instance=manager.LoadAssetsFileFromBundle(bundle,i,false);
+                var metadata=instance.file.Metadata;
+                var paths=new Dictionary<long,List<string>>();
+                if(metadata.TypeTreeEnabled)foreach(var containerInfo in metadata.AssetInfos.Where(a=>a.GetTypeId(instance.file)==142&&a.ByteSize<=8*1024*1024)){
+                    ct.ThrowIfCancellationRequested();
+                    try{var container=manager.GetBaseField(instance,containerInfo)["m_Container"]["Array"];if(container.IsDummy)continue;foreach(var pair in container.Children){ct.ThrowIfCancellationRequested();var path=pair["first"];var pointer=pair["second"]["asset"];if(path.IsDummy||pointer.IsDummy||pointer["m_FileID"].AsInt!=0)continue;long id=pointer["m_PathID"].AsLong;if(!paths.TryGetValue(id,out var list))paths[id]=list=new();list.Add(path.AsString);}}
+                    catch(Exception ex) when(ex is not OperationCanceledException){rows.Add(new("Summary","Parse warning","AssetBundle container: "+ex.Message,rel));}
+                }
+                foreach(var external in metadata.Externals)
+                    rows.Add(new("Dependencies",external.PathName,"Unity serialized file external reference",rel));
+                foreach(var info in metadata.AssetInfos){
+                    ct.ThrowIfCancellationRequested();
+                    if(++total>100000)throw new IOException("Bundle object count exceeds limit.");
+                    int type=info.GetTypeId(instance.file);
+                    string name="";
+                    if(metadata.TypeTreeEnabled&&info.ByteSize<=1024*1024){
+                        try{var field=manager.GetBaseField(instance,info)["m_Name"];if(!field.IsDummy)name=field.AsString;}
+                        catch(Exception ex) when(ex is not OperationCanceledException){name="";}
+                    }
+                    var objectHash=info.ByteSize==0?"":HashRange(instance.file.Reader.BaseStream,info.GetAbsoluteByteOffset(instance.file),info.ByteSize,ct);
+                    var objectPaths=paths.GetValueOrDefault(info.PathId)??new List<string>();
+                    rows.Add(new("Assets",string.IsNullOrWhiteSpace(name)?$"Object {info.PathId}":name,$"Unity object\nEntry: {names[i]}\nClass ID: {type}\nPath ID: {info.PathId}\nSize: {info.ByteSize:N0} bytes\nUnity: {metadata.UnityVersion}\nSerialized SHA-256: {objectHash}",rel){AssetKind="Object",AssetHash=objectHash});
+                    foreach(var assetPath in objectPaths.Distinct(StringComparer.Ordinal))rows.Add(new("Assets",assetPath,$"Container asset\nClass ID: {type}\nSerialized SHA-256: {objectHash}",rel){AssetKind="ContainerPath",AssetIdentity=assetPath,AssetHash=objectHash});
+                }
+            }
+        }finally{manager.UnloadAll();}
+    }
+    private static string? DetectBundleSignature(string file,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var stream=File.OpenRead(file);
+        Span<byte> header=stackalloc byte[64];
+        int length=0;
+        while(length<header.Length){int n=stream.Read(header[length..]);if(n==0)break;length+=n;}
+        int end=header[..length].IndexOf((byte)0);
+        if(end<0)return null;
+        var signature=System.Text.Encoding.ASCII.GetString(header[..end]);
+        return signature is "UnityFS" or "UnityRaw" or "UnityWeb" or "UnityArchive"?signature:null;
+    }
     public ModAnalysis Analyze(Mod mod,bool force,CancellationToken ct)
     {
         var timer=System.Diagnostics.Stopwatch.StartNew();var root=ModDetails.LocalDirectory(mod,store.Root)??throw new IOException("Local snapshot unavailable.");
@@ -99,7 +178,9 @@ internal sealed class AnalysisEngine(Store store)
         string hash;using(var cache=new FingerprintCache(store.Root,true)){hash=FingerprintFiles(root,files,ct,cache);cache.Complete();}Diagnostic?.Invoke($"{mod.Id}: fingerprint {timer.ElapsedMilliseconds} ms; files={files.Length}; bytes={files.Sum(f=>new FileInfo(f).Length)}");timer.Restart();if(!force&&Cached(mod.Id,hash,mod.SteamManaged) is {} cached){Diagnostic?.Invoke($"Cache hit {mod.Id}: {timer.ElapsedMilliseconds} ms");return cached with{Title=mod.Title};}Diagnostic?.Invoke($"Cache miss {mod.Id}: force={force}; lookup {timer.ElapsedMilliseconds} ms");var timings=new Dictionary<string,long>();
         var findings=new List<Finding>();var units=new List<CodeUnit>();bool partial=false;
         foreach(var file in files){ct.ThrowIfCancellationRequested();var rel=Path.GetRelativePath(root,file);var ext=Path.GetExtension(file).ToLowerInvariant();var ft=System.Diagnostics.Stopwatch.StartNew();try{
-            if(ext==".cs"){if(new FileInfo(file).Length>8_000_000)throw new IOException("Source exceeds 8 MB limit.");ParseSource(File.ReadAllText(file),rel,findings,units,ct);}
+            var bundleSignature=DetectBundleSignature(file,ct);
+            if(bundleSignature!=null)ReadBundle(file,rel,bundleSignature,findings,ct);
+            else if(ext==".cs"){if(new FileInfo(file).Length>8_000_000)throw new IOException("Source exceeds 8 MB limit.");ParseSource(File.ReadAllText(file),rel,findings,units,ct);}
             else if(ext==".dll") ReadDll(file,rel,findings);
             else if(Path.GetFileName(file).Equals("manifest.json",StringComparison.OrdinalIgnoreCase)){if(new FileInfo(file).Length>2_000_000)throw new IOException("Manifest exceeds 2 MB limit.");using var manifest=JsonDocument.Parse(File.ReadAllText(file));foreach(var field in manifest.RootElement.EnumerateObject().Where(f=>f.Name.Contains("depend",StringComparison.OrdinalIgnoreCase)||f.Name.Contains("requiredMod",StringComparison.OrdinalIgnoreCase)))findings.Add(new("Dependencies",field.Name,field.Value.ToString(),rel));}
             else if(ext==".xlsx") ReadWorkbook(file,rel,findings,ct);
@@ -107,7 +188,7 @@ internal sealed class AnalysisEngine(Store store)
         }catch(Exception ex) when(ex is not OperationCanceledException){partial=true;findings.Add(new("Summary","Skipped file",ex.Message,rel));store.Log($"[Analysis] {mod.Id} {rel}: {ex.Message}");Diagnostic?.Invoke($"Skipped {rel}: {ex}");}finally{timings[ext]=timings.GetValueOrDefault(ext)+ft.ElapsedMilliseconds;}}
         Diagnostic?.Invoke("File processing ms by extension: "+string.Join(", ",timings.Select(x=>$"{x.Key}={x.Value}")));
         partial|=findings.Any(x=>x.Category=="Summary"&&x.Name=="Parse warning");
-        findings.Insert(0,new("Summary","Coverage",$"Files scanned: {files.Length}\nEligible code blocks: {units.Count}\nScope: Syntax and file inventory\nGame symbols: Not resolved",""));
+        findings.Insert(0,new("Summary","Coverage",$"Files scanned: {files.Length}\nEligible code blocks: {units.Count}\nScope: Syntax, file inventory and Unity bundle inspection\nGame symbols: Not resolved",""));
         var result=new ModAnalysis(mod.Id,mod.Title,hash,findings,units,partial);ct.ThrowIfCancellationRequested();Save(result,mod.SteamManaged);store.Log($"[Analysis] {mod.Id}: {findings.Count} results, {units.Count} code blocks, partial={partial}");return result;
     }
     public ModAnalysis AnalyzeVanilla(Mod mod,bool force,IProgress<string> progress,CancellationToken ct)

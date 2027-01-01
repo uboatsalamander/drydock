@@ -238,7 +238,7 @@ public sealed class Downloader(Store store) : IDisposable
     public void Dispose() { } // Each runscript process is owned by its download operation.
     public async Task<(int Succeeded,int Failed)> DownloadBatch(Mod[] mods,IProgress<string> progress,CancellationToken ct,bool force=false)
     {
-        if(store.Settings.UseSteamWorkshop||mods.Any(m=>m.SteamManaged||m.GameLocal))throw new IOException("Steam Workshop is read-only.");
+        if(mods.Any(m=>m.SteamManaged||m.GameLocal))throw new IOException("Steam Workshop is read-only.");
         var exe=Path.Combine(store.Root,"steamcmd","steamcmd.exe");
         if(!File.Exists(exe))throw new FileNotFoundException("Install official SteamCMD into steamcmd/ first.",exe);
         if(mods.Any(m=>!Regex.IsMatch(m.Id,@"^\d+$")))throw new InvalidDataException("Invalid Workshop ID");
