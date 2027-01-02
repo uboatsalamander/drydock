@@ -38,19 +38,21 @@ internal static class PostAnalysisStorage
         using var buffer=new MemoryStream(bytes,false);using var stream=new BrotliStream(buffer,CompressionMode.Decompress);
         return JsonSerializer.Deserialize<SavedPostAnalysis>(stream,PostAnalysisContract.Json);
     }
-    internal static PostAnalysisState Evaluate(SavedPostAnalysis saved,PostAnalysisMod[] current,string? comparisonFocusId,bool loadOrderKnown)
+    internal static PostAnalysisState Evaluate(SavedPostAnalysis saved,PostAnalysisMod[] current,string? comparisonFocusId,bool loadOrderKnown,IEnumerable<string>? focused=null,int? enabledCount=null)
     {
+        var scope=saved.Manifest.ExportScope;
+        current=PostAnalysisContract.SelectScope(current,scope,focused??Array.Empty<string>());
         var now=current.ToDictionary(m=>m.ModId,StringComparer.Ordinal);
         var before=saved.Manifest.Mods.ToDictionary(m=>m.ModId,StringComparer.Ordinal);
         var stale=new HashSet<string>(StringComparer.Ordinal);
         foreach(var m in before.Values)
             if(!now.TryGetValue(m.ModId,out var n)||m.Fingerprint!=n.Fingerprint||m.Partial!=n.Partial||m.Compared!=n.Compared||m.LoadOrder!=n.LoadOrder)stale.Add(m.ModId);
-        bool added=now.Keys.Any(id=>!before.ContainsKey(id));
+        bool added=now.Keys.Any(id=>!before.ContainsKey(id))||(scope=="active"&&saved.Manifest.EnabledModCount!=enabledCount);
         bool orderChanged=saved.Manifest.LoadOrderKnown!=loadOrderKnown||before.Values.Any(m=>now.TryGetValue(m.ModId,out var n)&&m.LoadOrder!=n.LoadOrder);
         bool comparisonChanged=saved.Manifest.ComparisonFocusId!=comparisonFocusId;
         bool vanillaChanged=stale.Contains(VanillaIndex.Id);
         var staleInteractions=saved.Report.Interactions.Where(i=>vanillaChanged||i.ModIds.Any(stale.Contains)||(i.LoadOrderSensitive&&(orderChanged||added||stale.Count>0))||(i.SimilarityIds.Length>0&&(comparisonChanged||added||stale.Count>0))).Select(i=>i.InteractionId).ToHashSet(StringComparer.Ordinal);
-        bool corpusChanged=added||orderChanged||comparisonChanged||saved.Manifest.CorpusId!=PostAnalysisContract.CorpusId(current,comparisonFocusId);
+        bool corpusChanged=added||orderChanged||comparisonChanged||saved.Manifest.CorpusId!=PostAnalysisContract.CorpusId(current,comparisonFocusId,scope);
         return new(saved,corpusChanged,stale,staleInteractions);
     }
 }

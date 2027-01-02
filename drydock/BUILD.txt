@@ -55,3 +55,5 @@ Close DryDock before updating with -build. Known legacy hooksPath .githooks is m
 b037: analyzer revision 6 invalidates earlier analysis reports and comparisons; reanalyze mods. Windows compilation and Unity bundle runtime verification pending.
 
 b038: AI post-analysis, database schema 5, analyzer revision unchanged. Windows build and end-to-end verification pending.
+
+b039: AI export schema 2, sparse coverage, scoped exports, statistics, automatic export lookup and map UI changes. Windows verification pending.

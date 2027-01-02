@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b038"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b039"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
@@ -105,7 +105,7 @@ public partial class MainWindow : Window
         if(store==null)return;
         SwitchColumnLayouts();
         WorkshopStatus.Visibility=page is "Workshop" or "Repository"?Visibility.Visible:Visibility.Collapsed;
-        Heading.Text=page; bool browse=page is "Workshop" or "Repository"; bool overview=page=="Overview";
+        UpdatePanel.Visibility=page=="Update"?Visibility.Visible:Visibility.Collapsed;AboutPanel.Visibility=page=="About"?Visibility.Visible:Visibility.Collapsed;Heading.Text=page; bool browse=page is "Workshop" or "Repository"; bool overview=page=="Overview";
         Actions.Visibility=browse?Visibility.Visible:Visibility.Collapsed; Mods.Visibility=browse?Visibility.Visible:Visibility.Collapsed; Dashboard.Visibility=overview?Visibility.Visible:Visibility.Collapsed; Detail.Visibility=browse||overview?Visibility.Collapsed:Visibility.Visible;
         ScanButton.Visibility=page=="Workshop"?Visibility.Visible:Visibility.Collapsed; CurrentColumn.Visibility=PreviousColumn.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed; AnalysisPanel.Visibility=page=="Analysis"?Visibility.Visible:Visibility.Collapsed; if(page=="Analysis"||page=="Settings")Detail.Visibility=Visibility.Collapsed; DatabasePanel.Visibility=page=="Settings"?Visibility.Visible:Visibility.Collapsed;
         RenderRepositorySource();RepositoryOrderColumn.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed;
@@ -127,8 +127,9 @@ public partial class MainWindow : Window
             finally{renderingMods=false;}
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
+        else if(page=="Update"||page=="About"){Summary.Text="";Detail.Visibility=Visibility.Collapsed;UpdateVersion.Text="Installed version: "+AppVersion;AboutVersion.Text=AppVersion+" · Development version";}
         else if(page=="Settings"){Summary.Text="Game index and database maintenance";if(active==null){LoadDatabaseStats();LoadVanilla();LoadSteam();LoadGameData();}}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b038."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b039."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
     }
     private void RenderOverview()
     {
@@ -218,6 +219,36 @@ public partial class MainWindow : Window
         var ok=new Button{Content="OK",ToolTip="Confirm and close this dialog.",IsDefault=true,MinWidth=80};ok.Click+=(_,_)=>dialog.DialogResult=true;buttons.Children.Add(ok);
         if(confirm){var cancel=new Button{Content="Cancel",ToolTip="Close without confirming.",IsCancel=true,MinWidth=80};buttons.Children.Add(cancel);}
         panel.Children.Add(buttons);dialog.Content=panel;return dialog.ShowDialog()==true;
+    }
+
+    private static string AppVersion {get{var v=typeof(MainWindow).Assembly.GetName().Version!;return $"v{v.Major}.{v.Minor} b{v.Build:000}";}}
+    private void AboutLink(object sender,System.Windows.Navigation.RequestNavigateEventArgs e){try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}e.Handled=true;}
+    private async void CheckAppUpdate(object sender,RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled=false;
+        try{
+            using var http=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromSeconds(20)};
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("DryDock");
+            using var doc=System.Text.Json.JsonDocument.Parse(await http.GetStringAsync("https://api.github.com/repos/uboatsalamander/drydock/commits/main"));
+            var sha=doc.RootElement.GetProperty("sha").GetString();
+            var raw="https://raw.githubusercontent.com/uboatsalamander/drydock/"+sha+"/drydock/";
+            var project=System.Xml.Linq.XDocument.Parse(await http.GetStringAsync(raw+"src/DryDock.csproj"));
+            var remote=Version.Parse(project.Descendants("Version").First().Value);
+            var installed=typeof(MainWindow).Assembly.GetName().Version!;
+            UpdateChangelog.Text=await http.GetStringAsync(raw+"CHANGELOG.txt");
+            UpdateStatus.Text=$"Latest GitHub version: v{remote.Major}.{remote.Minor} b{remote.Build:000}\\nCommit: {sha}\\n{(remote>new Version(installed.Major,installed.Minor,installed.Build)?"Update available":"No newer build number")}\\nLast checked: {DateTime.Now:g}";
+            foreach(var tool in new[]{"git.exe","dotnet.exe"}){try{var psi=new System.Diagnostics.ProcessStartInfo("where.exe",tool){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};using var p=System.Diagnostics.Process.Start(psi)!;await p.StandardOutput.ReadToEndAsync();await p.WaitForExitAsync();UpdateStatus.Text+="\\n"+tool+": "+(p.ExitCode==0?"Available":"Not found");}catch{UpdateStatus.Text+="\\n"+tool+": Unknown";}}
+        }catch(Exception ex){UpdateStatus.Text="Update check failed: "+ex.Message;}finally{CheckUpdateButton.IsEnabled=true;}
+    }
+    private void InstallAppUpdate(object sender,RoutedEventArgs e)
+    {
+        if(active!=null||store==null){Status.Text="Finish the current operation first.";return;}
+        var root=store.Root;var script=Path.Combine(root,"drydock","update_from_git.ps1");var exe=Path.Combine(root,"DryDock.exe");
+        if(!File.Exists(script)||!File.Exists(exe)){UpdateStatus.Text="Installation scripts or executable not found.";return;}
+        if(MessageBox.Show(this,"DryDock will close, overwrite tracked Git changes, build and restart. Continue?","DryDock",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+        string Q(string value)=>"'"+value.Replace("'","''")+"'";
+        var command="$ErrorActionPreference='Stop'; try { Wait-Process -Id "+Environment.ProcessId+" -ErrorAction SilentlyContinue; & "+Q(script)+" -build -no_pause; Start-Process -FilePath "+Q(exe)+" -WorkingDirectory "+Q(root)+" } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'Press Enter to close' }";
+        try{var psi=new System.Diagnostics.ProcessStartInfo("powershell.exe"){UseShellExecute=true,WorkingDirectory=root,Arguments="-NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(command))};using var p=System.Diagnostics.Process.Start(psi)??throw new InvalidOperationException("Could not start PowerShell.");Close();}catch(Exception ex){UpdateStatus.Text=ex.Message;}
     }
     private void OpenWorkshop(object sender,RoutedEventArgs e)=>Navigation.SelectedIndex=1;
     private void OpenRepository(object sender,RoutedEventArgs e)=>Navigation.SelectedIndex=2;

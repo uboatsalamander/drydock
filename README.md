@@ -1,6 +1,6 @@
 # DryDock
 
-DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b038 (Windows build verification pending; analyzer revision 6).
+DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b039 (Windows build verification pending; analyzer revision 6).
 
 ## Features
 
@@ -43,7 +43,7 @@ The source ZIP does not contain a compiled executable, game files, downloaded mo
 
 ## Updating DryDock
 
-Close DryDock before updating. Open PowerShell in the `drydock` subfolder and run:
+Use Update → Check for updates or Update & Build in DryDock. For manual updates, close DryDock before updating. Open PowerShell in the `drydock` subfolder and run:
 
 ```powershell
 .\update_from_git.ps1 -build
@@ -103,3 +103,6 @@ UnityFS bundles are detected by the first 64 bytes, regardless of extension. Ana
 
 ## b038 AI Post-analysis
 Export static evidence and source snippets, submit to an external AI, then import its validated report with the original export. AI results are stored separately and shown in Analysis and the network map. Includes Overview redesign, compact settings and UI fixes. Windows build and end-to-end verification pending.
+
+## b039 AI Post-analysis improvements
+Sparse coverage, scoped exports, statistics, automatic original export lookup and improved map controls. Schema 2 requires a new export and report; schema 1 reports are not supported. Windows verification pending.

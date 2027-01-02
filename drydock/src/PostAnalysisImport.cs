@@ -1,6 +1,7 @@
 // DryDock - Copyright (c) 2027 uboatsalamander
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0
 // https://creativecommons.org/licenses/by-nc-sa/4.0/
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
@@ -11,7 +12,7 @@ internal static class PostAnalysisImport
 {
     private const long MaxReport=128L*1024*1024, MaxExport=4L*1024*1024*1024;
     private static readonly JsonSerializerOptions Strict=new(PostAnalysisContract.Json){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,MaxDepth=48};
-    private static void Require(bool condition,string message){if(!condition)throw new InvalidDataException(message);}
+    private static void Require([DoesNotReturnIf(false)] bool condition,string message){if(!condition)throw new InvalidDataException(message);}
     private static T Parse<T>(JsonElement element) where T:class
     {
         CheckDuplicates(element);
@@ -34,21 +35,60 @@ internal static class PostAnalysisImport
         while((n=stream.Read(bytes,0,bytes.Length))>0){Require(buffer.Length+n<=limit,"Expanded ZIP entry exceeds size limit.");buffer.Write(bytes,0,n);}
         return JsonDocument.Parse(buffer.ToArray(),new JsonDocumentOptions{MaxDepth=48});
     }
-    private static IEnumerable<T> Lines<T>(ZipArchive zip,string name,CancellationToken ct) where T:class
+    private static IEnumerable<T> Lines<T>(ZipArchive zip,string name,CancellationToken ct,IProgress<string>? progress=null) where T:class
     {
         var entry=zip.GetEntry(name)??throw new InvalidDataException("Missing export entry: "+name);
         Require(entry.Length<=MaxExport,"Export entry exceeds size limit.");
-        using var stream=entry.Open();using var reader=new StreamReader(stream);string? line;
-        while((line=reader.ReadLine())!=null){ct.ThrowIfCancellationRequested();Require(line.Length<=8_000_000,"Export JSONL record too large.");using var doc=JsonDocument.Parse(line);yield return Parse<T>(doc.RootElement);}
+        using var stream=entry.Open();using var reader=new StreamReader(stream);string? line;long count=0;progress?.Report("Reading "+name);
+        while((line=reader.ReadLine())!=null){ct.ThrowIfCancellationRequested();if(++count%4096==0)progress?.Report($"Reading {name}: {count:N0} records");Require(line.Length<=8_000_000,"Export JSONL record too large.");using var doc=JsonDocument.Parse(line);yield return Parse<T>(doc.RootElement);}
     }
-    internal static (PostAnalysisManifest Manifest,PostAnalysisReport Report) ReadReport(string reportPath,string exportPath,IReadOnlyDictionary<string,ModAnalysis> current,CancellationToken ct)
+    internal static string? FindExport(string reportPath,string folder,CancellationToken ct,IProgress<string>? progress=null)
     {
+        progress?.Report("Locating original export");
+        ct.ThrowIfCancellationRequested();
         Require(new FileInfo(reportPath).Length<=MaxReport,"Report ZIP too large.");
+        using var reportZip=ZipFile.OpenRead(reportPath);
+        Require(reportZip.Entries.Count==1&&reportZip.Entries[0].FullName=="report.json","Report ZIP must contain exactly one root report.json.");
+        using var doc=Read(reportZip.Entries[0],MaxReport);
+        var root=doc.RootElement;CheckDuplicates(root);
+        var exportId=root.GetProperty("export_id").GetString();
+        var corpusId=root.GetProperty("corpus_id").GetString();
+        Require(!string.IsNullOrWhiteSpace(exportId)&&!string.IsNullOrWhiteSpace(corpusId),"Missing report identity.");
+        var version=root.GetProperty("schema_version").GetInt32();
+        Require(version==PostAnalysisContract.SchemaVersion,"Unsupported report schema.");
+        var folders=new[]{folder,Path.GetDirectoryName(Path.GetFullPath(reportPath))!}.Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach(var directory in folders)
+        {
+            ct.ThrowIfCancellationRequested();
+            if(!Directory.Exists(directory))continue;
+            foreach(var path in Directory.EnumerateFiles(directory,"*.zip"))
+            {
+                ct.ThrowIfCancellationRequested();
+                if(string.Equals(Path.GetFullPath(path),Path.GetFullPath(reportPath),StringComparison.OrdinalIgnoreCase))continue;
+                try
+                {
+                    if(new FileInfo(path).Length>MaxExport)continue;
+                    using var zip=ZipFile.OpenRead(path);
+                    var entry=zip.GetEntry("manifest.json");if(entry==null)continue;
+                    using var manifestDoc=Read(entry,16*1024*1024);
+                    var manifest=Parse<PostAnalysisManifest>(manifestDoc.RootElement);
+                    if(manifest.ExportId==exportId&&manifest.CorpusId==corpusId&&manifest.SchemaVersion==version)return path;
+                }
+                catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or NotSupportedException){continue;}
+            }
+        }
+        return null;
+    }
+    internal static (PostAnalysisManifest Manifest,PostAnalysisReport Report) ReadReport(string reportPath,string exportPath,IReadOnlyDictionary<string,ModAnalysis> current,CancellationToken ct,IProgress<string>? progress=null)
+    {
+        progress?.Report("Reading report and validating JSON");ct.ThrowIfCancellationRequested();Require(new FileInfo(reportPath).Length<=MaxReport,"Report ZIP too large.");
         using var reportZip=ZipFile.OpenRead(reportPath);
         Require(reportZip.Entries.Count==1&&reportZip.Entries[0].FullName=="report.json","Report ZIP must contain exactly one root report.json.");
         using var doc=Read(reportZip.Entries[0],MaxReport);var root=doc.RootElement;
         Shape(root,"schema_version","export_id","corpus_id","summary","coverage","interactions","recommendations");
-        Shape(root.GetProperty("coverage"),"processed_overlap_ids","processed_similarity_ids","unprocessed_overlap_ids","unprocessed_similarity_ids");
+        var version=root.GetProperty("schema_version").GetInt32();
+        Require(version==PostAnalysisContract.SchemaVersion,"Unsupported report schema.");
+        Shape(root.GetProperty("coverage"),"processed_overlap_ids","processed_similarity_ids","total_overlaps","total_similarities");
         foreach(var i in root.GetProperty("interactions").EnumerateArray())
         {
             ct.ThrowIfCancellationRequested();
@@ -61,27 +101,30 @@ internal static class PostAnalysisImport
         Require(export.Entries.Select(e=>e.FullName).Distinct(StringComparer.Ordinal).Count()==export.Entries.Count,"Duplicate export ZIP entries.");
         using var manifestDoc=Read(export.GetEntry("manifest.json")??throw new InvalidDataException("Missing manifest."),16*1024*1024);
         var manifest=Parse<PostAnalysisManifest>(manifestDoc.RootElement);
-        Require(report.SchemaVersion==PostAnalysisContract.SchemaVersion&&manifest.SchemaVersion==report.SchemaVersion&&manifest.AnalyzerRevision==AnalysisEngine.Revision,"Unsupported schema or analyzer revision.");
+        Require(report.SchemaVersion==version&&manifest.SchemaVersion==report.SchemaVersion&&manifest.AnalyzerRevision==AnalysisEngine.Revision,"Unsupported schema or analyzer revision.");
         Require(!string.IsNullOrWhiteSpace(report.ExportId)&&report.ExportId==manifest.ExportId&&report.CorpusId==manifest.CorpusId,"Report does not match export.");
-        Require(manifest.CorpusId==PostAnalysisContract.CorpusId(manifest.Mods,manifest.ComparisonFocusId),"Invalid export corpus ID.");
+        Require(manifest.CorpusId==PostAnalysisContract.CorpusId(manifest.Mods,manifest.ComparisonFocusId,manifest.ExportScope),"Invalid export corpus ID.");
+        Require(manifest.ExportScope is "all" or "active" or "focused","Invalid export scope.");
         var mods=manifest.Mods.ToDictionary(m=>m.ModId,StringComparer.Ordinal);
         Require(mods.Values.All(m=>current.TryGetValue(m.ModId,out var a)&&a.Fingerprint==m.Fingerprint),"Export contains changed or unavailable mod snapshots.");
-        var findings=Lines<PostAnalysisFinding>(export,"findings.jsonl",ct).ToDictionary(f=>f.FindingId,f=>f.ModId,StringComparer.Ordinal);
-        var overlaps=Lines<PostAnalysisOverlap>(export,"overlaps.jsonl",ct).ToDictionary(o=>o.OverlapId,o=>o.ModIds,StringComparer.Ordinal);
-        var similarities=Lines<PostAnalysisSimilarity>(export,"similarity.jsonl",ct).ToDictionary(s=>s.SimilarityId,s=>new[]{s.FirstModId,s.SecondModId},StringComparer.Ordinal);
+        var findings=Lines<PostAnalysisFinding>(export,"findings.jsonl",ct,progress).ToDictionary(f=>f.FindingId,f=>f.ModId,StringComparer.Ordinal);
+        var overlaps=Lines<PostAnalysisOverlap>(export,"overlaps.jsonl",ct,progress).ToDictionary(o=>o.OverlapId,o=>o.ModIds,StringComparer.Ordinal);
+        var similarities=Lines<PostAnalysisSimilarity>(export,"similarity.jsonl",ct,progress).ToDictionary(s=>s.SimilarityId,s=>new[]{s.FirstModId,s.SecondModId},StringComparer.Ordinal);
         HashSet<string> Set(string[] values,string label)
         {
             Require(values!=null&&values.All(v=>!string.IsNullOrWhiteSpace(v)), "Invalid "+label);
-            var set=values!.ToHashSet(StringComparer.Ordinal);Require(set.Count==values.Length,"Duplicate "+label);return set;
+            var set=values.ToHashSet(StringComparer.Ordinal);Require(set.Count==values.Length,"Duplicate "+label);return set;
         }
-        HashSet<string> Coverage(string[] done,string[] pending,IEnumerable<string> all)
+        HashSet<string> Coverage(string[] done,int total,ICollection<string> all)
         {
-            var a=Set(done,"processed IDs");var b=Set(pending,"unprocessed IDs");
-            Require(!a.Overlaps(b)&&a.Concat(b).ToHashSet(StringComparer.Ordinal).SetEquals(all),"Coverage does not partition exported candidates.");return a;
+            var a=Set(done,"processed IDs");
+            Require(total==all.Count&&a.All(all.Contains),"Coverage total or processed IDs do not match export.");
+            return a;
         }
         Require(report.Coverage!=null&&report.Interactions!=null&&report.Summary!=null&&report.Recommendations!=null&&report.Recommendations.All(x=>x!=null),"Missing report content.");
-        var processedO=Coverage(report.Coverage.ProcessedOverlapIds,report.Coverage.UnprocessedOverlapIds,overlaps.Keys);
-        var processedS=Coverage(report.Coverage.ProcessedSimilarityIds,report.Coverage.UnprocessedSimilarityIds,similarities.Keys);
+        progress?.Report("Validating coverage and interactions");ct.ThrowIfCancellationRequested();var processedO=Coverage(report.Coverage.ProcessedOverlapIds,report.Coverage.TotalOverlaps,overlaps.Keys);
+        var processedS=Coverage(report.Coverage.ProcessedSimilarityIds,report.Coverage.TotalSimilarities,similarities.Keys);
+        Require(processedS.All(id=>!similarities[id].Contains(VanillaIndex.Id)),"Vanilla similarity cannot be processed as an inter-mod candidate.");
         var usedO=new HashSet<string>();var usedS=new HashSet<string>();var interactionIds=new HashSet<string>();
         foreach(var i in report.Interactions)
         {
