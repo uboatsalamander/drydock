@@ -92,6 +92,7 @@ internal sealed class GameModOrder
         if(localKeys.TryGetValue(mod.Id,out var keys))foreach(var key in keys)if(ranks.TryGetValue(key,out var rank))matches.Add(rank);
         return matches.Count==0?null:matches.Min();
     }
+    internal int EnabledCount=>ranks.Count;
     internal int SortRank(Mod mod)=>Rank(mod)??int.MaxValue;
     internal string Display(Mod mod)=>mod.Id==VanillaIndex.Id?"—":!Known?"Unknown":Rank(mod) is int rank?rank.ToString():"Disabled";
 }

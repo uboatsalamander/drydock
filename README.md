@@ -1,6 +1,6 @@
 # DryDock
 
-DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b037 (Windows build verification pending; analyzer revision 6).
+DryDock is a portable Windows desktop tool for managing and statically analyzing UBOAT Workshop mods. Current version: v0.1 b038 (Windows build verification pending; analyzer revision 6).
 
 ## Features
 
@@ -100,3 +100,6 @@ Original DryDock project files are copyright (c) 2026 uboatsalamander and licens
 ## b037 Unity bundle inspection
 
 UnityFS bundles are detected by the first 64 bytes, regardless of extension. Analysis inventories serialized objects, local container paths and external references, and hashes bundle and serialized object bytes. Assets overlaps include bundle names, internal paths and matching object hashes; these are candidates, not confirmed conflicts. External streamed payloads are not included in object hashes. Legacy bundle formats are identified only. Inspection limits: 256 MiB input, 512 MiB declared unpacked data, 10,000 entries and 100,000 objects per bundle. Missing type trees limit names and paths. Analyzer revision 6 requires reanalysis. AssetsTools.NET 3.0.6 is a third-party MIT dependency. Windows compilation and runtime validation are pending.
+
+## b038 AI Post-analysis
+Export static evidence and source snippets, submit to an external AI, then import its validated report with the original export. AI results are stored separately and shown in Analysis and the network map. Includes Overview redesign, compact settings and UI fixes. Windows build and end-to-end verification pending.

@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b037"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
+        try { store=new Store(Store.ResolveRoot()); downloader=new Downloader(store); Title=$"DryDock - {store.Root} - v0.1 b038"; NativeTheme.Apply(this); RestoreLayout(); ConfidenceFilter.Value=Math.Clamp(store.Settings.SimilarityMinimum,1,4); ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor; LoadIgnored(); if(string.IsNullOrWhiteSpace(store.Settings.GameDataPath)){var data=GameModOrder.Detect();if(Directory.Exists(data)){store.Settings.GameDataPath=data;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);}} if(!SteamMode)store.ReconcileRepository(CancellationToken.None); Reload(); Navigation.SelectedIndex=0; Loaded+=async (_,_)=>await RestoreCurrentRepository(); }
         catch(Exception ex){ShowDialog(ex.Message,false); Close();}
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();Status.Text="Cancelling; close again after operation ends.";}else { SaveLayout(); downloader?.Dispose(); }};
     }
@@ -111,7 +111,7 @@ public partial class MainWindow : Window
         RenderRepositorySource();RepositoryOrderColumn.Visibility=page=="Repository"?Visibility.Visible:Visibility.Collapsed;
         WorkshopIgnoreColumn.Visibility=ShowIgnoredCheckBox.Visibility=page=="Workshop"?Visibility.Visible:Visibility.Collapsed;
         AllButton.Content=page=="Repository"?"Update all":"Download / update all";
-        if(overview){Summary.Text="Repository and Workshop status";DiscoveredCount.Text=items.Count.ToString();LocalCount.Text=items.Count(x=>x.Folder.Length>0).ToString();UpdateCount.Text=items.Count(x=>x.Status=="Update available").ToString();FailedCount.Text=items.Count(x=>x.Status=="Failed").ToString();Recent.Text=activity;}
+        if(overview)RenderOverview();
         else if(browse){Summary.Text=page=="Workshop"?"Discover online Workshop items and download selected mods.":SteamMode?"Steam-managed Workshop files (read-only).":"Local snapshots and available updates. Original files remain unchanged."; var query=Search.Text.Trim();
             var dateText=UpdatedSince.Text.Trim(); var sizeText=MaxSize.Text.Trim();
             bool dateOk=DateTime.TryParseExact(dateText,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date);
@@ -128,7 +128,26 @@ public partial class MainWindow : Window
             UpdateWorkshopStatus();}
         else if(page=="Analysis"){Summary.Text="Inspect local mods and compare source code. Static analysis only."; RenderAnalysis();}
         else if(page=="Settings"){Summary.Text="Game index and database maintenance";if(active==null){LoadDatabaseStats();LoadVanilla();LoadSteam();LoadGameData();}}
-        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b037."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+        else {Summary.Text=page is "Logs" or "Settings"?"Local application data":"Planned feature — not implemented in build b038."; Detail.Text=page switch {"Logs"=>ReadLog(),"Settings"=>File.ReadAllText(Path.Combine(store.Root,"settings.json")),"Analysis"=>"Static C# / DLL / Harmony / Data Sheets / asset analysis.","Inspector"=>"Game structures and reverse mod modification index.","Modify"=>"Persistent patch, parameter and resource overrides.","Compatibility"=>"Cross-mod conflict analysis and resolution.","Profiles"=>"Mod collections and version selection.","Deploy"=>"Validated local deployment and rollback.","Runtime"=>"Future in-game diagnostic integration.",_=>""};}
+    }
+    private void RenderOverview()
+    {
+        if(store==null)return;
+        var local=items.Where(m=>m.Folder.Length>0).ToArray();
+        var repository=local.Where(m=>!m.GameLocal).ToArray();
+        var reports=local.Where(m=>verifiedAnalysis.ContainsKey(m.Id)).Select(m=>verifiedAnalysis[m.Id]).ToArray();
+        int partial=reports.Count(r=>r.Partial),updates=repository.Count(m=>m.Status=="Update available");
+        Summary.Text="Repository: "+(SteamMode?"Steam Workshop":"DryDock")+(store.Settings.IncludeLocalMods?" + Local mods":"");
+        DiscoveredCount.Text=repository.Length.ToString();LocalCount.Text=local.Count(m=>m.GameLocal).ToString();
+        UpdateCount.Text=updates.ToString();EnabledCount.Text=gameModOrder.Known?gameModOrder.EnabledCount.ToString():"Unknown";
+        OverviewCoverage.Text=$"Analyzed mods: {reports.Length} / {local.Length}    Complete: {reports.Length-partial}    Partial: {partial}    Not analyzed: {local.Length-reports.Length}";
+        OverviewProgress.Value=local.Length==0?0:100d*reports.Length/local.Length;
+        string Available(bool ok)=>ok?"Available":"Not found / not configured";
+        OverviewStatus.Text=$"UBOAT installation: {Available(VanillaIndex.Valid(store.Settings.GamePath))}\nSteam installation: {Available(SteamRepository.Valid(store.Settings.SteamPath))}\nSteamCMD: {Available(File.Exists(Path.Combine(store.Root,"steamcmd","steamcmd.exe")))}\nGame mod list: {(gameModOrder.Known?"Available":"Unknown")}\nVanilla analysis: {(verifiedAnalysis.ContainsKey(VanillaIndex.Id)?"Complete":"Not analyzed")}";
+        OverviewAttention.Text=updates==0?"No known updates in the selected repository.":$"{updates} mods have known updates (last available metadata).";
+        string Size(double bytes)=>bytes>=1073741824?$"{bytes/1073741824:F2} GiB":$"{bytes/1048576:F1} MiB";
+        string db="Unavailable";try{var info=new FileInfo(Path.Combine(store.Root,"database.sqlite"));if(info.Exists)db=Size(info.Length);}catch(IOException){}catch(UnauthorizedAccessException){}
+        OverviewStorage.Text=$"Repository mod size (known metadata, not disk usage): {Size(repository.Sum(m=>Math.Max(0d,m.Size)))}\nAnalysis database (main file): {db}";
     }
     private void WorkshopSelectionChanged(object sender,SelectionChangedEventArgs e)
     {

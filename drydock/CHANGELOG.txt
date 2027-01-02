@@ -1,3 +1,7 @@
+v0.1 b038 (Windows verification pending)
+- AI post-analysis export/import, separate SQLite storage and network layer.
+- Overview redesign, compact settings, tooltip fix, load order placement, same-author checkbox placement and vanilla conflict/status fixes.
+
 Copyright (c) 2026 uboatsalamander | CC BY-NC-SA 4.0
 https://creativecommons.org/licenses/by-nc-sa/4.0/
 

@@ -53,3 +53,5 @@ Close DryDock before updating with -build. Known legacy hooksPath .githooks is m
  b036: Windows build and performance verification pending. SQLite schema adds file_fingerprint; retain database.sqlite when updating.
 
 b037: analyzer revision 6 invalidates earlier analysis reports and comparisons; reanalyze mods. Windows compilation and Unity bundle runtime verification pending.
+
+b038: AI post-analysis, database schema 5, analyzer revision unchanged. Windows build and end-to-end verification pending.

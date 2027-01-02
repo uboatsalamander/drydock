@@ -50,13 +50,13 @@ public partial class MainWindow
         if(store==null||AnalysisMods==null||renderingAnalysis)return;
         renderingAnalysis=true;
         try{
-            if(AnalysisTabs.Children.Count==0)foreach(var tab in new[]{"Summary","Harmony","Parameters","Fields","Data Sheets","Assets","Dependencies","Source","Conflicts","Similarity"}){var button=new Button{Content=tab,ToolTip=tab switch {"Summary"=>"Show analysis coverage and status.","Harmony"=>"Inspect detected Harmony patch targets.","Parameters"=>"Inspect detected parameter modifications.","Fields"=>"Inspect field access and modification candidates.","Data Sheets"=>"Inspect detected spreadsheet data and changes.","Assets"=>"Inspect asset inventory and references.","Dependencies"=>"Inspect detected dependencies.","Source"=>"Inspect available source and decompiled code findings.","Conflicts"=>"Inspect candidate overlaps between mods.","Similarity"=>"Inspect matching code blocks and confidence levels.",_=>tab},Padding=new Thickness(9,2,9,2)};button.Click+=(_,_)=>{analysisTab=tab;ClearProbe();ShowAnalysis();};AnalysisTabs.Children.Add(button);}
+            if(!AnalysisTabs.Children.OfType<Button>().Any())foreach(var tab in new[]{"Summary","Harmony","Parameters","Fields","Data Sheets","Assets","Dependencies","Source","Conflicts","Similarity","Post-analysis"}){var button=new Button{Content=tab,ToolTip=tab switch {"Summary"=>"Show analysis coverage and status.","Harmony"=>"Inspect detected Harmony patch targets.","Parameters"=>"Inspect detected parameter modifications.","Fields"=>"Inspect field access and modification candidates.","Data Sheets"=>"Inspect detected spreadsheet data and changes.","Assets"=>"Inspect asset inventory and references.","Dependencies"=>"Inspect detected dependencies.","Source"=>"Inspect available source and decompiled code findings.","Conflicts"=>"Inspect candidate overlaps between mods.","Similarity"=>"Inspect matching code blocks and confidence levels.",_=>tab},Padding=new Thickness(9,2,9,2)};button.Click+=(_,_)=>{analysisTab=tab;ClearProbe();ShowAnalysis();};AnalysisTabs.Children.Insert(AnalysisTabs.Children.IndexOf(ExcludeSameAuthor),button);}
             var selected=AnalysisMods.SelectedItems.Cast<AnalysisRow>().Select(x=>x.Mod.Id).ToHashSet();var query=AnalysisSearch.Text.Trim();var local=AnalysisLocalMods();
             // Never retain verified results after a snapshot has changed via repository operations.
             foreach(var key in verifiedAnalysis.Keys.Where(id=>!local.Any(m=>m.Id==id)).ToArray())verifiedAnalysis.Remove(key);
             if(cachedComparisonIds.Any(id=>!verifiedAnalysis.ContainsKey(id))){similarityByMod.Clear();cachedComparisonIds.Clear();comparisonFocusId=null;}
             var sorting=AnalysisMods.Items.SortDescriptions.ToArray();
-            AnalysisMods.ItemsSource=local.Where(m=>m.Matches(query)&&(ShowAllMods.IsChecked==true||focusedIds.Contains(m.Id))).Select(m=>new AnalysisRow(m,verifiedAnalysis.TryGetValue(m.Id,out var a)?a.Partial?(cachedComparisonIds.Contains(m.Id)?"Partial / compared":"Partial"):(cachedComparisonIds.Contains(m.Id)?"Compared":"Analyzed"):"Pending",focusedIds.Contains(m.Id),gameModOrder)).ToArray();
+            AnalysisMods.ItemsSource=local.Where(m=>m.Matches(query)&&(ShowAllMods.IsChecked==true||focusedIds.Contains(m.Id))).Select(m=>new AnalysisRow(m,verifiedAnalysis.TryGetValue(m.Id,out var a)?a.Partial&&m.Id!=VanillaIndex.Id?(cachedComparisonIds.Contains(m.Id)?"Partial / compared":"Partial"):(cachedComparisonIds.Contains(m.Id)?"Compared":"Analyzed"):"Pending",focusedIds.Contains(m.Id),gameModOrder)).ToArray();
             foreach(var sort in sorting)AnalysisMods.Items.SortDescriptions.Add(sort);
             foreach(var col in AnalysisMods.Columns){var sort=sorting.Where(x=>x.PropertyName==col.SortMemberPath).ToArray();col.SortDirection=sort.Length>0?sort[0].Direction:null;}
             FocusCount.Text=$"Focused: {FocusedMods().Length}";
@@ -67,7 +67,7 @@ public partial class MainWindow
     }
     private void FilterAnalysis(object sender,TextChangedEventArgs e){if(page=="Analysis")RenderAnalysis();}
     private void AnalysisSelection(object sender,SelectionChangedEventArgs e){if(!renderingAnalysis&&page=="Analysis"){ClearProbe();ShowAnalysis();}}
-    private void UpdateAnalysisButtons(){if(AnalysisMods==null||AnalyzeAllButton==null||CompareAllButton==null||AnalyzeFocusedButton==null||CompareFocusedButton==null||OverlapMapButton==null)return;var local=AnalysisLocalMods();AnalyzeAllButton.IsEnabled=active==null&&local.Length>0;CompareAllButton.IsEnabled=active==null&&local.Length>=2;OverlapMapButton.IsEnabled=active==null&&verifiedAnalysis.Count>0;AnalyzeFocusedButton.IsEnabled=active==null&&FocusedMods().Length>0;CompareFocusedButton.IsEnabled=active==null&&FocusedMods().Length>=2;}
+    private void UpdateAnalysisButtons(){if(AnalysisMods==null||AnalyzeAllButton==null||CompareAllButton==null||AnalyzeFocusedButton==null||CompareFocusedButton==null||OverlapMapButton==null)return;var local=AnalysisLocalMods();AnalyzeAllButton.IsEnabled=active==null&&local.Length>0;CompareAllButton.IsEnabled=active==null&&local.Length>=2;OverlapMapButton.IsEnabled=active==null&&verifiedAnalysis.Count>0;if(PostAnalysisButton!=null)PostAnalysisButton.IsEnabled=active==null&&store!=null;AnalyzeFocusedButton.IsEnabled=active==null&&FocusedMods().Length>0;CompareFocusedButton.IsEnabled=active==null&&FocusedMods().Length>=2;}
     private void ClearProbe(){probeOtherId=null;probeTargets=null;}
     private void FilterFindings(object sender,TextChangedEventArgs e){if(page=="Analysis"){ClearProbe();ShowAnalysis();}}
     private void FindingSelection(object sender,SelectionChangedEventArgs e)
@@ -117,12 +117,12 @@ public partial class MainWindow
         foreach(var button in AnalysisTabs.Children.OfType<Button>())button.FontWeight=Equals(button.Content,analysisTab)?FontWeights.Bold:FontWeights.Normal;
         var mod=(AnalysisMods.SelectedItem as AnalysisRow)?.Mod; AnalysisTitle.Text=(AnalysisMods.SelectedItem as AnalysisRow)?.Title??"Select a local mod";
         var report=mod!=null?verifiedAnalysis.GetValueOrDefault(mod.Id):null;
-        AnalysisCoverage.Text=report==null?"Run analysis to calculate results or validate the saved report for this snapshot.":$"Results: {report.Findings.Count}    Code blocks: {report.Code.Count}\n{(report.Partial?"Partial analysis (skipped files or syntax errors)":mod?.Id==VanillaIndex.Id?"Game metadata and decompiled source candidates":"Syntax and file inventory")}\nGame symbols: Not resolved";
+        AnalysisCoverage.Text=report==null?"Run analysis to calculate results or validate the saved report for this snapshot.":$"Results: {report.Findings.Count}    Code blocks: {report.Code.Count}\n{(mod?.Id==VanillaIndex.Id?(report.Partial?"Game metadata and decompiled source candidates (coverage limitations; see analysis log)":"Game metadata and decompiled source candidates"):report.Partial?"Partial analysis (skipped files or syntax errors)":"Syntax and file inventory")}\nGame symbols: Not resolved";
         IEnumerable<Finding> rows=report?.Findings.Where(f=>f.Category==analysisTab)??Enumerable.Empty<Finding>();
         if(report!=null&&analysisTab=="Summary")rows=rows.Concat(report.Findings.Where(f=>f.Category!="Summary").GroupBy(f=>f.Category).Select(g=>new Finding("Summary",g.Key,$"{g.Count()} results","")));
-        if(report!=null&&analysisTab=="Conflicts"){
+        if(report!=null&&report.Id!=VanillaIndex.Id&&analysisTab=="Conflicts"){
             var own=report.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).ToLookup(f=>OverlapIndex.Key(f));
-            rows=verifiedAnalysis.Values.Where(a=>a.Id!=report.Id&&(!store.Settings.ExcludeSameAuthor||!SameAuthor(report.Id,a.Id))).SelectMany(a=>a.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).SelectMany(f=>own[OverlapIndex.Key(f)].Select(r=>new Finding("Conflicts",a.Title,$"Target: {OverlapIndex.Label(OverlapIndex.Key(f)!)}\nCategory: {f.Category}\n{AssetOverlapDescription(r,f)}\n\nSelected: {r.Name}\n{r.Detail}\n\nOther: {f.Name}\n{f.Detail}",r.Location,f.Target,a.Id,f.Location,r.EndLine,f.EndLine){OverlapKey=OverlapIndex.Key(f)!})));
+            rows=verifiedAnalysis.Values.Where(a=>a.Id!=VanillaIndex.Id&&a.Id!=report.Id&&(!store.Settings.ExcludeSameAuthor||!SameAuthor(report.Id,a.Id))).SelectMany(a=>a.Findings.Where(f=>f.Category!="Conflicts"&&OverlapIndex.Key(f)!=null).SelectMany(f=>own[OverlapIndex.Key(f)].Select(r=>new Finding("Conflicts",a.Title,$"Target: {OverlapIndex.Label(OverlapIndex.Key(f)!)}\nCategory: {f.Category}\n{AssetOverlapDescription(r,f)}\n\nSelected: {r.Name}\n{r.Detail}\n\nOther: {f.Name}\n{f.Detail}",r.Location,f.Target,a.Id,f.Location,r.EndLine,f.EndLine){OverlapKey=OverlapIndex.Key(f)!})));
         }
         SimilarityFilters.Visibility=analysisTab=="Similarity"?Visibility.Visible:Visibility.Collapsed;
         if(analysisTab=="Similarity")rows=mod!=null&&similarityByMod.TryGetValue(mod.Id,out var hits)?hits.Where(h=>h.Confidence>=Math.Max(1,(int)ConfidenceFilter.Value)&&(!store.Settings.ExcludeSameAuthor||!SameAuthor(mod.Id,h.OtherId))).Select(h=>new Finding("Similarity",h.OtherMod,$"{h.Kind}\nConfidence: {SimilarityConfidence.Label(h.Confidence)}\n{h.Score}\nSelected block: {h.Block}\nOther block: {h.OtherBlock}",h.Location,"",h.OtherId,h.OtherLocation,h.EndLine,h.OtherEndLine)):Enumerable.Empty<Finding>();
@@ -130,9 +130,10 @@ public partial class MainWindow
             AnalysisCoverage.Text=mod!=null&&similarityByMod.TryGetValue(mod.Id,out var matches)?$"Findings: {rows.Count()} of {matches.Count}\nSimilarity does not establish copying or direction.":"Use Compare focused or Compare all.";
             if(mod!=null&&similarityByMod.ContainsKey(mod.Id))AnalysisCoverage.Text+="\nCompared with: "+(comparisonFocusId==null||comparisonFocusId==mod.Id?$"{similarityByMod.Count-1} other analyzed mods":verifiedAnalysis.GetValueOrDefault(comparisonFocusId)?.Title??"Selected mod");
         }
-        if(analysisTab=="Conflicts"){rows=rows.ToList();AnalysisCoverage.Text=$"Findings: {rows.Count()}\nAnalyzed mods: {verifiedAnalysis.Count}\nPotential candidate overlaps. Game symbols are not resolved.";}
+        if(analysisTab=="Conflicts"){if(mod?.Id==VanillaIndex.Id){rows=Enumerable.Empty<Finding>();AnalysisCoverage.Text="Vanilla is a reference baseline and is excluded from mod conflicts.";}else{rows=rows.ToList();AnalysisCoverage.Text=$"Findings: {rows.Count()}\nAnalyzed mods: {verifiedAnalysis.Values.Count(a=>a.Id!=VanillaIndex.Id)}\nPotential candidate overlaps between mods only. Game symbols are not resolved.";}}
+        if(analysisTab=="Post-analysis"){var state=GetPostAnalysisState();rows=PostAnalysisRows(mod,state);AnalysisCoverage.Text=state==null?"Import an AI report using Post-analysis.":$"AI interactions: {state.Saved.Report.Interactions.Length}; stale: {state.StaleInteractionIds.Count}"+(state.Stale?"\nCorpus changed; coverage is historical.":"\nStatic evidence only; not runtime verified.");}
         if(probeOtherId!=null)rows=rows.Where(f=>f.OtherId==probeOtherId);
-        if(probeTargets!=null)rows=rows.Where(f=>OverlapIndex.Key(f) is string key&&probeTargets.Contains(key));
+        if(probeTargets!=null)rows=rows.Where(f=>analysisTab=="Post-analysis"?probeTargets.Contains(f.Target):OverlapIndex.Key(f) is string key&&probeTargets.Contains(key));
         if(probeOtherId!=null||probeTargets!=null)AnalysisCoverage.Text+="\nFiltered by Overlap map. Select a tab or edit the search to clear.";
         FindingSearch.ToolTip=analysisTab is "Conflicts" or "Similarity"?"Filter findings":"Filter results";
         FindingAuthor.Visibility=analysisTab is "Conflicts" or "Similarity"?Visibility.Visible:Visibility.Collapsed; var authors=AnalysisLocalMods().ToDictionary(m=>m.Id,m=>m.Author); if(analysisTab is "Conflicts" or "Similarity")rows=rows.Select(f=>f with {Author=authors.GetValueOrDefault(f.OtherId,"")}); var query=FindingSearch?.Text.Trim()??"";FindingsGrid.ItemsSource=rows.Where(f=>f.Author.Contains(query,StringComparison.OrdinalIgnoreCase)||f.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||f.Detail.Contains(query,StringComparison.OrdinalIgnoreCase)||f.Location.Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
@@ -142,7 +143,7 @@ public partial class MainWindow
         if(active!=null||verifiedAnalysis.Count==0)return;
         if(overlapWindow!=null){overlapWindow.Activate();return;}
         var selected=AnalysisSelectionMods().Select(m=>m.Id).ToArray();
-        overlapWindow=new OverlapMapWindow(verifiedAnalysis.Values.ToArray(),similarityByMod,selected,FocusedMods().Select(m=>m.Id).ToArray(),AnalysisLocalMods().Length,ProbeOverlap,store!.Settings,store.Root,AnalysisLocalMods().ToDictionary(m=>m.Id,m=>m)){Owner=this};
+        overlapWindow=new OverlapMapWindow(verifiedAnalysis.Values.ToArray(),similarityByMod,selected,FocusedMods().Select(m=>m.Id).ToArray(),AnalysisLocalMods().Length,ProbeOverlap,store!.Settings,store.Root,AnalysisLocalMods().ToDictionary(m=>m.Id,m=>m),GetPostAnalysisState()){Owner=this};
         overlapWindow.Closed+=(_,_)=>{overlapWindow=null;try{if(store!=null){ExcludeSameAuthor.IsChecked=store.Settings.ExcludeSameAuthor;Store.WriteJson(Path.Combine(store.Root,"settings.json"),store.Settings);if(page=="Analysis")ShowAnalysis();}}catch(Exception ex){store?.Log("[Map settings] "+ex.Message);}};
         NativeTheme.Apply(overlapWindow);overlapWindow.Show();
     }
@@ -155,7 +156,7 @@ public partial class MainWindow
         renderingAnalysis=true;try{AnalysisMods.SelectedItems.Clear();AnalysisMods.SelectedItem=row;AnalysisMods.ScrollIntoView(row);}finally{renderingAnalysis=false;}
         analysisTab=category=="Harmony"&&other!=null?"Conflicts":category;
         probeOtherId=analysisTab is "Conflicts" or "Similarity"?other:null;
-        probeTargets=analysisTab is "Harmony" or "Conflicts" or "Fields" or "Data Sheets" or "Assets"?targets:null;
+        probeTargets=analysisTab is "Post-analysis" or "Harmony" or "Conflicts" or "Fields" or "Data Sheets" or "Assets"?targets:null;
         ShowAnalysis();if(FindingsGrid.Items.Count>0){FindingsGrid.SelectedIndex=0;FindingsGrid.ScrollIntoView(FindingsGrid.SelectedItem);}Activate();
     }
     private Mod[] AnalysisSelectionMods()=>AnalysisMods.SelectedItems.Cast<AnalysisRow>().Select(x=>x.Mod).ToArray();
@@ -251,7 +252,7 @@ public partial class MainWindow
             }else{
                 var saved=await Task.Run(()=>AnalysisStorage.RestoreComparison(repository,verifiedAnalysis),ct);
                 if(saved!=null){repositoryComparisons[AnalysisStorage.Scope(repository)]=saved;foreach(var pair in saved.Hits)similarityByMod[pair.Key]=pair.Value;cachedComparisonIds.UnionWith(saved.Fingerprints.Keys);comparisonFocusId=saved.SelectedId;}
-                activity=$"Analysis completed: {reports.Count}/{mods.Length} mods analyzed ({reports.Count(x=>x.Partial)} partial).";}
+                activity=$"Analysis completed: {reports.Count}/{mods.Length} mods analyzed ({reports.Count(x=>x.Partial&&x.Id!=VanillaIndex.Id)} partial).";}
         }, analysisOperation:true);
     }
 }
